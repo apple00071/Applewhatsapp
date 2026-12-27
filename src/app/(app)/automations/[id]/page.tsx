@@ -243,13 +243,16 @@ export default function AutomationBuilderPage() {
                   <option value="send_text">Send Text Message</option>
                   <option value="send_template">Send Approved Template</option>
                   <option value="send_interactive_buttons">Send Interactive Buttons</option>
+                  <option value="send_cta_url">Send Website Link Button (CTA URL)</option>
                   <option value="assign_conversation">Assign Conversation</option>
                   <option value="create_crm_lead">Create CRM Lead</option>
                   <option value="add_tag">Add Contact Tag</option>
                   <option value="notify_employee">Notify Employee</option>
                 </Select>
 
-                {(d.actionType === 'send_text' || d.actionType === 'send_interactive_buttons') && (
+                {(d.actionType === 'send_text' ||
+                  d.actionType === 'send_interactive_buttons' ||
+                  d.actionType === 'send_cta_url') && (
                   <div>
                     <label className="mb-1 block font-medium">Message Body</label>
                     <Textarea
@@ -257,6 +260,29 @@ export default function AutomationBuilderPage() {
                       onChange={(e) => updateSelectedData({ body: e.target.value })}
                       placeholder="Type message text..."
                     />
+                  </div>
+                )}
+
+                {d.actionType === 'send_cta_url' && (
+                  <div className="space-y-2">
+                    <div>
+                      <label className="mb-1 block font-medium">Button Label (max 20 chars)</label>
+                      <Input
+                        maxLength={20}
+                        placeholder="Visit Website"
+                        value={String(d.buttonText ?? '')}
+                        onChange={(e) => updateSelectedData({ buttonText: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-medium">Website URL</label>
+                      <Input
+                        type="url"
+                        placeholder="https://appleinteriors.in"
+                        value={String(d.url ?? '')}
+                        onChange={(e) => updateSelectedData({ url: e.target.value })}
+                      />
+                    </div>
                   </div>
                 )}
 

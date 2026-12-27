@@ -152,6 +152,31 @@ export function sendInteractiveButtons(params: {
   });
 }
 
+export function sendCtaUrlMessage(params: {
+  to: string;
+  body: string;
+  buttonText: string;
+  url: string;
+  footer?: string;
+}) {
+  return sendMetaMessage({
+    to: params.to,
+    type: 'interactive',
+    interactive: {
+      type: 'cta_url',
+      body: { text: params.body },
+      ...(params.footer ? { footer: { text: params.footer } } : {}),
+      action: {
+        name: 'cta_url',
+        parameters: {
+          display_text: params.buttonText.slice(0, 20),
+          url: params.url,
+        },
+      },
+    },
+  });
+}
+
 export async function getPhoneNumberDetails() {
   if (serverEnv.app.demoMode) {
     return {
