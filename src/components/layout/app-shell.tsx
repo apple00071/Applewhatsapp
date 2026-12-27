@@ -114,22 +114,23 @@ export function AppShell({
   const sidebarContent = (
     <div className="flex h-full flex-col border-r border-[var(--border)] bg-[var(--surface)]">
       {/* Brand header */}
-      <div className="flex h-14 items-center justify-between border-b border-[var(--border)] px-3">
-        <Link href="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#EAB308] text-xs font-bold text-neutral-950">
-            AI
-          </div>
-          {!collapsed && (
+      <div className={cn('flex h-14 items-center border-b border-[var(--border)] px-3', collapsed ? 'justify-center' : 'justify-between')}>
+        {!collapsed && (
+          <Link href="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#EAB308] text-xs font-bold text-neutral-950">
+              AI
+            </div>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold tracking-tight">Apple Interiors</div>
               <div className="truncate text-[10px] text-[var(--muted-foreground)]">We build your Dream</div>
             </div>
-          )}
-        </Link>
+          </Link>
+        )}
         <button
           onClick={() => setCollapsed((c) => !c)}
-          className="hidden rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--surface-muted)] lg:block"
+          className="hidden rounded p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--surface-muted)] lg:block"
           aria-label="Toggle sidebar"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
         </button>
@@ -159,7 +160,8 @@ export function AppShell({
                       onClick={() => setMobileOpen(false)}
                       title={collapsed ? item.label : undefined}
                       className={cn(
-                        'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
+                        'flex items-center rounded-md py-1.5 text-sm transition-colors',
+                        collapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5',
                         active
                           ? 'bg-[#EAB308]/15 font-medium text-[var(--foreground)] border-l-2 border-[#EAB308]'
                           : 'text-[var(--muted-foreground)] hover:bg-[var(--surface-muted)] hover:text-[var(--foreground)]'
