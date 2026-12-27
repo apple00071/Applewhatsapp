@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { RefreshCw, Plus, Trash2, Pencil } from 'lucide-react';
+import { RefreshCw, Plus, Trash2, Pencil, Send } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Input, Select, Textarea } from '@/components/ui/primitives';
 
 interface TemplateRow {
@@ -28,6 +28,9 @@ export default function TemplatesPage() {
   const [syncing, setSyncing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<TemplateRow | null>(null);
+  const [testingTemplate, setTestingTemplate] = useState<TemplateRow | null>(null);
+  const [testPhone, setTestPhone] = useState('');
+  const [testVar1, setTestVar1] = useState('Customer');
   const [form, setForm] = useState({
     name: '',
     language: 'en',
@@ -36,12 +39,16 @@ export default function TemplatesPage() {
     bodyText: 'Hello {{1}}, thank you for contacting Apple Interiors Hyderabad!',
     footerText: 'Apple Interiors — We build your Dream',
     sampleVar1: 'Customer',
+    buttonType: 'NONE' as 'NONE' | 'URL' | 'PHONE_NUMBER' | 'QUICK_REPLY',
+    buttonText: 'Visit Website',
+    buttonValue: 'https://appleinteriors.in',
   });
 
   const openEditModal = (tpl: TemplateRow) => {
     const header = tpl.components?.find((c) => c.type === 'HEADER')?.text ?? '';
     const body = tpl.components?.find((c) => c.type === 'BODY')?.text ?? '';
     const footer = tpl.components?.find((c) => c.type === 'FOOTER')?.text ?? '';
+    const firstBtn = tpl.components?.find((c) => c.type === 'BUTTONS')?.buttons?.[0];
     setEditingTemplate(tpl);
     setForm({
       name: tpl.name,
@@ -51,6 +58,9 @@ export default function TemplatesPage() {
       bodyText: body,
       footerText: footer,
       sampleVar1: 'Customer',
+      buttonType: (firstBtn?.type as 'URL' | 'PHONE_NUMBER' | 'QUICK_REPLY') ?? 'NONE',
+      buttonText: firstBtn?.text ?? 'Visit Website',
+      buttonValue: firstBtn?.url ?? firstBtn?.phone_number ?? 'https://appleinteriors.in',
     });
     setShowCreate(true);
   };
@@ -93,6 +103,24 @@ export default function TemplatesPage() {
     });
     if (form.footerText.trim()) {
       components.push({ type: 'FOOTER', text: form.footerText.trim() });
+    }
+    if (form.buttonType !== 'NONE' && form.buttonText.trim()) {
+      if (form.buttonType === 'URL') {
+        components.push({
+          type: 'BUTTONS',
+          buttons: [{ type: 'URL', text: form.buttonText.trim(), url: form.buttonValue.trim() }],
+        });
+      } else if (form.buttonType === 'PHONE_NUMBER') {
+        components.push({
+          type: 'BUTTONS',
+          buttons: [{ type: 'PHONE_NUMBER', text: form.buttonText.trim(), phone_number: form.buttonValue.trim() }],
+        });
+      } else {
+        components.push({
+          type: 'BUTTONS',
+          buttons: [{ type: 'QUICK_REPLY', text: form.buttonText.trim() }],
+        });
+      }
     }
 
     const res = await fetch('/api/whatsapp/templates', {
@@ -188,6 +216,11 @@ export default function TemplatesPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
+                      {tpl.status === 'APPROVED' && (
+                        <Button variant="ghost" size="sm" onClick={() => setTestingTemplate(tpl)} title="Test template">
+                          <Send className="h-3.5 w-3.5 text-green-600" />
+                        </Button>
+                      )}
                       <Button variant="ghost" size="sm" onClick={() => openEditModal(tpl)} title="Edit template">
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
@@ -268,6 +301,31 @@ export default function TemplatesPage() {
                 value={form.footerText}
                 onChange={(e) => setForm({ ...form, footerText: e.target.value })}
               />
+              <div className="grid grid-cols-3 gap-2">
+                <Select
+                  value={form.buttonType}
+                  onChange={(e) => setForm({ ...form, buttonType: e.target.value as 'NONE' | 'URL' | 'PHONE_NUMBER' | 'QUICK_REPLY' })}
+                >
+                  <option value="NONE">No Button</option>
+                  <option value="URL">Website URL Button</option>
+                  <option value="PHONE_NUMBER">Phone Call Button</option>
+                  <option value="QUICK_REPLY">Quick Reply Button</option>
+                </Select>
+                {form.buttonType !== 'NONE' && (
+                  <Input
+                    placeholder="Button Label"
+                    value={form.buttonText}
+                    onChange={(e) => setForm({ ...form, buttonText: e.target.value })}
+                  />
+                )}
+                {(form.buttonType === 'URL' || form.buttonType === 'PHONE_NUMBER') && (
+                  <Input
+                    placeholder={form.buttonType === 'URL' ? 'https://appleinteriors.in' : '+919603960337'}
+                    value={form.buttonValue}
+                    onChange={(e) => setForm({ ...form, buttonValue: e.target.value })}
+                  />
+                )}
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button
                   type="button"
@@ -282,6 +340,50 @@ export default function TemplatesPage() {
                 <Button type="submit">{editingTemplate ? 'Save & Submit Edit to Meta' : 'Submit to Meta'}</Button>
               </div>
             </form>
+          </Card>
+        </div>
+      )}
+
+      {testingTemplate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card className="w-full max-w-sm p-5 space-y-3 text-xs">
+            <h3 className="text-sm font-semibold">Test Template: {testingTemplate.name}</h3>
+            <Input
+              required
+              placeholder="Recipient phone (e.g., 9603960337)"
+              value={testPhone}
+              onChange={(e) => setTestPhone(e.target.value)}
+            />
+            <Input
+              placeholder="Variable {{1}} value (e.g., Pavan)"
+              value={testVar1}
+              onChange={(e) => setTestVar1(e.target.value)}
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setTestingTemplate(null)}>Cancel</Button>
+              <Button
+                variant="whatsapp"
+                disabled={!testPhone.trim()}
+                onClick={async () => {
+                  const res = await fetch('/api/whatsapp/templates/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      phone: testPhone,
+                      templateName: testingTemplate.name,
+                      languageCode: testingTemplate.language,
+                      sampleVar1: testVar1,
+                    }),
+                  });
+                  const json = await res.json();
+                  if (!json.ok) return toast.error(json.error);
+                  toast.success(`Test sent to ${json.data.to}`);
+                  setTestingTemplate(null);
+                }}
+              >
+                Send Test
+              </Button>
+            </div>
           </Card>
         </div>
       )}

@@ -1,12 +1,22 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { Save } from 'lucide-react';
 import { formatDateTimeIST } from '@/lib/utils';
-import { Badge, Button, Card } from '@/components/ui/primitives';
+import { Badge, Button, Card, Input, Textarea } from '@/components/ui/primitives';
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<'whatsapp' | 'security' | 'webhooks'>('whatsapp');
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<'whatsapp' | 'business' | 'security' | 'webhooks'>('whatsapp');
+  const [businessDraft, setBusinessDraft] = useState<Partial<{
+    name: string;
+    timezone: string;
+    away_message: string;
+    office_start: string;
+    office_end: string;
+  }>>({});
 
   const { data } = useQuery({
     queryKey: ['settings-all'],
@@ -18,18 +28,57 @@ export default function SettingsPage() {
     },
   });
 
+  const biz = data?.settings?.business ?? {};
+  const businessForm = {
+    name: businessDraft.name ?? String(biz.name ?? 'Apple Interiors Hyderabad'),
+    timezone: businessDraft.timezone ?? String(biz.timezone ?? 'Asia/Kolkata'),
+    away_message: businessDraft.away_message ?? String(biz.away_message ?? ''),
+    office_start: businessDraft.office_start ?? String(biz.office_hours?.start ?? '09:30'),
+    office_end: businessDraft.office_end ?? String(biz.office_hours?.end ?? '19:00'),
+  };
+
+  const handleSaveBusiness = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key: 'business',
+        value: {
+          ...biz,
+          name: businessForm.name,
+          timezone: businessForm.timezone,
+          away_message: businessForm.away_message,
+          office_hours: {
+            ...(biz.office_hours ?? { days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] }),
+            start: businessForm.office_start,
+            end: businessForm.office_end,
+          },
+        },
+      }),
+    });
+    const json = await res.json();
+    if (!json.ok) return toast.error(json.error);
+    toast.success('Business settings saved');
+    setBusinessDraft({});
+    queryClient.invalidateQueries({ queryKey: ['settings-all'] });
+  };
+
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold">Settings</h1>
         <p className="text-xs text-[var(--muted-foreground)]">
-          WhatsApp Cloud API configuration, credential status, audit logs, and webhook monitor
+          WhatsApp Cloud API configuration, business hours, credential status, audit logs, and webhook monitor
         </p>
       </div>
 
-      <div className="flex gap-2 border-b border-[var(--border)] pb-2">
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-2">
         <Button size="sm" variant={tab === 'whatsapp' ? 'primary' : 'ghost'} onClick={() => setTab('whatsapp')}>
           WhatsApp Connection
+        </Button>
+        <Button size="sm" variant={tab === 'business' ? 'primary' : 'ghost'} onClick={() => setTab('business')}>
+          Business Settings
         </Button>
         <Button size="sm" variant={tab === 'security' ? 'primary' : 'ghost'} onClick={() => setTab('security')}>
           Security & Audit Logs
@@ -61,6 +110,58 @@ export default function SettingsPage() {
             </p>
           </Card>
         </div>
+      )}
+
+      {tab === 'business' && (
+        <Card className="max-w-xl p-5">
+          <h2 className="text-sm font-semibold mb-3">Business Profile & Office Hours</h2>
+          <form onSubmit={handleSaveBusiness} className="space-y-3 text-xs">
+            <div>
+              <label className="mb-1 block font-medium">Business Name</label>
+              <Input
+                value={businessForm.name}
+                onChange={(e) => setBusinessDraft({ ...businessDraft, name: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block font-medium">Timezone</label>
+                <Input
+                  value={businessForm.timezone}
+                  onChange={(e) => setBusinessDraft({ ...businessDraft, timezone: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Open Time</label>
+                <Input
+                  type="time"
+                  value={businessForm.office_start}
+                  onChange={(e) => setBusinessDraft({ ...businessDraft, office_start: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Close Time</label>
+                <Input
+                  type="time"
+                  value={businessForm.office_end}
+                  onChange={(e) => setBusinessDraft({ ...businessDraft, office_end: e.target.value })}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">After-Hours Away Message</label>
+              <Textarea
+                value={businessForm.away_message}
+                onChange={(e) => setBusinessDraft({ ...businessDraft, away_message: e.target.value })}
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" size="sm">
+                <Save className="h-3.5 w-3.5" /> Save Business Settings
+              </Button>
+            </div>
+          </form>
+        </Card>
       )}
 
       {tab === 'security' && (
