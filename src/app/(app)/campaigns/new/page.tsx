@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -109,21 +110,30 @@ export default function NewCampaignPage() {
               <Button size="sm" variant="outline" onClick={selectAllOptedIn}>Select All Opted-In</Button>
             </div>
             <div className="max-h-64 overflow-y-auto divide-y divide-[var(--border)] border border-[var(--border)] rounded">
-              {contacts.map((c) => (
-                <label key={c.id} className="flex items-center justify-between px-3 py-2 hover:bg-[var(--surface-muted)]">
-                  <span className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={selectedContactIds.includes(c.id)}
-                      onChange={() => toggleContact(c.id)}
-                    />
-                    <span>{c.display_name} ({c.phone_e164})</span>
-                  </span>
-                  <span className="text-[11px] text-[var(--muted-foreground)]">
-                    {c.opt_out ? 'Opted Out' : c.marketing_consent ? 'Eligible' : 'No Consent'}
-                  </span>
-                </label>
-              ))}
+              {contacts.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[var(--muted-foreground)] space-y-2">
+                  <p>No contacts in your directory yet.</p>
+                  <Link href="/contacts" className="inline-block font-medium text-[#CA8A04] hover:underline">
+                    Go to Contacts to add or import customers →
+                  </Link>
+                </div>
+              ) : (
+                contacts.map((c) => (
+                  <label key={c.id} className="flex items-center justify-between px-3 py-2 hover:bg-[var(--surface-muted)]">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selectedContactIds.includes(c.id)}
+                        onChange={() => toggleContact(c.id)}
+                      />
+                      <span>{c.display_name} ({c.phone_e164})</span>
+                    </span>
+                    <span className="text-[11px] text-[var(--muted-foreground)]">
+                      {c.opt_out ? 'Opted Out' : c.marketing_consent ? 'Eligible' : 'No Consent'}
+                    </span>
+                  </label>
+                ))
+              )}
             </div>
           </div>
         )}
