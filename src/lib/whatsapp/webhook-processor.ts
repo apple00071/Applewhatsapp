@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { serverEnv } from '@/lib/env';
 import { normalizePhoneE164 } from '@/lib/phone';
 import { detectOptOutKeyword, shouldUpdateMessageStatus } from '@/lib/whatsapp/webhook';
+import { getMetaMediaMetadata } from '@/lib/whatsapp/client';
 
 interface MetaWebhookPayload {
   object?: string;
@@ -186,6 +187,14 @@ async function handleMessagesField(
       })
       .select('id')
       .single();
+
+    // Download inbound media (image/video/audio/document) into private Supabase Storage
+    if (inserted?.id && ['image', 'video', 'audio', 'document'].includes(msgType)) {
+      const mediaObj = msg[msgType] as { id?: string; mime_type?: string; filename?: string; sha256?: string } | undefined;
+      if (mediaObj?.id) {
+        await storeInboundMetaMedia(admin, inserted.id, ctx.contactId, mediaObj);
+      }
+    }
 
     // Update conversation: opens 24-hour customer service window
     await admin
@@ -375,4 +384,48 @@ async function handleTemplateUpdate(
   if (quality) updates.quality_score = quality;
 
   await admin.from('templates').update(updates).eq('name', name).eq('language', language);
+}
+
+async function storeInboundMetaMedia(
+  admin: ReturnType<typeof createAdminClient>,
+  messageId: string,
+  contactId: string,
+  mediaObj: { id?: string; mime_type?: string; filename?: string; sha256?: string }
+) {
+  if (!mediaObj.id) return;
+  const token = process.env.WHATSAPP_ACCESS_TOKEN || serverEnv.whatsapp.accessToken;
+  if (!token) return;
+
+  try {
+    const meta = await getMetaMediaMetadata(mediaObj.id);
+    const res = await fetch(meta.url, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return;
+
+    const buf = await res.arrayBuffer();
+    const ext = (meta.mime_type?.split('/')[1] ?? 'bin').split(';')[0];
+    const fileName = mediaObj.filename ?? `inbound_${mediaObj.id}.${ext}`;
+    const storagePath = `inbound/${contactId}/${Date.now()}_${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+
+    const { error: upErr } = await admin.storage
+      .from('whatsapp-media')
+      .upload(storagePath, buf, { contentType: meta.mime_type, upsert: false });
+
+    if (!upErr) {
+      await admin.from('message_attachments').insert({
+        message_id: messageId,
+        media_id: mediaObj.id,
+        storage_bucket: 'whatsapp-media',
+        storage_path: storagePath,
+        mime_type: meta.mime_type,
+        file_name: fileName,
+        file_size: meta.file_size,
+        sha256: mediaObj.sha256 ?? meta.sha256 ?? null,
+      });
+    }
+  } catch {
+    // Non-blocking media download
+  }
 }

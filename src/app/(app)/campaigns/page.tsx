@@ -91,7 +91,11 @@ export default function CampaignsPage() {
             <tbody className="divide-y divide-[var(--border)]">
               {campaigns.map((c) => (
                 <tr key={c.id} className="hover:bg-[var(--surface-muted)]/50">
-                  <td className="px-4 py-2.5 font-medium">{c.name}</td>
+                  <td className="px-4 py-2.5 font-medium">
+                    <Link href={`/campaigns/${c.id}`} className="hover:underline text-[#CA8A04] dark:text-[#EAB308]">
+                      {c.name}
+                    </Link>
+                  </td>
                   <td className="px-4 py-2.5 font-mono">{c.templates?.name ?? '—'}</td>
                   <td className="px-4 py-2.5">
                     <Badge

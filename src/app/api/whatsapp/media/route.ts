@@ -5,6 +5,19 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { uploadMediaToMeta } from '@/lib/whatsapp/client';
 import { serverEnv } from '@/lib/env';
 
+export async function GET(request: NextRequest) {
+  const auth = await requireApiAuth('inbox:view');
+  if (!auth.ok) return auth.response;
+
+  const path = request.nextUrl.searchParams.get('path');
+  if (!path) return apiError('Storage path is required', 400);
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.storage.from('whatsapp-media').createSignedUrl(path, 3600);
+  if (error || !data?.signedUrl) return apiError(error?.message ?? 'Failed to sign media URL', 500);
+  return apiOk({ signedUrl: data.signedUrl });
+}
+
 export async function POST(request: NextRequest) {
   const auth = await requireApiAuth('inbox:reply');
   if (!auth.ok) return auth.response;

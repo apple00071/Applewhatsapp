@@ -21,6 +21,8 @@ const SendMessageSchema = z.object({
   templateComponents: z.array(z.unknown()).optional(),
   mediaId: z.string().optional(),
   mediaLink: z.string().url().optional(),
+  storagePath: z.string().optional(),
+  mimeType: z.string().optional(),
   filename: z.string().optional(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
 });
@@ -138,6 +140,17 @@ export async function POST(request: NextRequest) {
 
   if (insertErr) {
     return apiError(insertErr.message, 500);
+  }
+
+  if (savedMsg?.id && input.storagePath) {
+    await admin.from('message_attachments').insert({
+      message_id: savedMsg.id,
+      media_id: input.mediaId ?? null,
+      storage_bucket: 'whatsapp-media',
+      storage_path: input.storagePath,
+      mime_type: input.mimeType ?? null,
+      file_name: input.filename ?? null,
+    });
   }
 
   await admin

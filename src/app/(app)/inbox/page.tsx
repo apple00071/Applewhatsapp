@@ -19,6 +19,8 @@ import {
   ExternalLink,
   Reply,
   Zap,
+  Smile,
+  Download,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getServiceWindowStatus } from '@/lib/whatsapp/window';
@@ -54,6 +56,13 @@ interface ConversationItem {
   profiles?: { id: string; full_name: string } | null;
 }
 
+interface MessageAttachment {
+  id: string;
+  storage_path: string | null;
+  mime_type: string | null;
+  file_name: string | null;
+}
+
 interface MessageItem {
   id: string;
   wamid: string | null;
@@ -66,7 +75,10 @@ interface MessageItem {
   error_code: string | null;
   error_message: string | null;
   created_at: string;
+  message_attachments?: MessageAttachment[];
 }
+
+const COMMON_EMOJIS = ['👋', '🙏', '🏠', '✨', '👍', '📞', '📅', '✅', '🎉', '🛋️'];
 
 export default function TeamInboxPage() {
   const queryClient = useQueryClient();
@@ -79,6 +91,9 @@ export default function TeamInboxPage() {
   const [sending, setSending] = useState(false);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [showNewConvModal, setShowNewConvModal] = useState(false);
+  const [showQuickReplies, setShowQuickReplies] = useState(false);
+  const [showEmojis, setShowEmojis] = useState(false);
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const [selectedTemplate, setSelectedTemplate] = useState('new_lead_welcome');
   const [newConvContactId, setNewConvContactId] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -122,6 +137,15 @@ export default function TeamInboxPage() {
     queryKey: ['team-list'],
     queryFn: async () => {
       const res = await fetch('/api/team');
+      const json = await res.json();
+      return json.ok ? json.data : [];
+    },
+  });
+
+  const { data: quickReplies = [] } = useQuery<Array<{ id: string; shortcut: string; title: string; body: string }>>({
+    queryKey: ['quick-replies'],
+    queryFn: async () => {
+      const res = await fetch('/api/quick-replies');
       const json = await res.json();
       return json.ok ? json.data : [];
     },
@@ -269,6 +293,8 @@ export default function TeamInboxPage() {
           conversationId: selectedId,
           type: mediaType,
           mediaId: upJson.data.mediaId,
+          storagePath: upJson.data.storagePath,
+          mimeType: upJson.data.mimeType,
           filename: file.name,
         }),
       });
@@ -476,6 +502,36 @@ export default function TeamInboxPage() {
                           </div>
                         )}
                         <div className="whitespace-pre-wrap break-words">{msg.body}</div>
+                        {(msg.message_attachments ?? []).map((att) => {
+                          const url = att.storage_path ? signedUrls[att.storage_path] : undefined;
+                          const isImg = att.mime_type?.startsWith('image/');
+                          return (
+                            <div key={att.id} className="mt-2">
+                              {url && isImg ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={url} alt={att.file_name ?? 'attachment'} className="max-h-48 rounded border border-[var(--border)]" />
+                              ) : url ? (
+                                <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 underline">
+                                  <Download className="h-3.5 w-3.5" /> {att.file_name ?? 'Download attachment'}
+                                </a>
+                              ) : att.storage_path ? (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await fetch(`/api/whatsapp/media?path=${encodeURIComponent(att.storage_path!)}`);
+                                    const json = await res.json();
+                                    if (json.ok && json.data?.signedUrl) {
+                                      setSignedUrls((prev) => ({ ...prev, [att.storage_path!]: json.data.signedUrl }));
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[11px] hover:bg-[var(--surface-muted)]"
+                                >
+                                  <Download className="h-3 w-3" /> Load {att.file_name ?? 'Media'}
+                                </button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                         <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] text-[var(--muted-foreground)]">
                           <span>{formatDateTimeIST(msg.created_at)}</span>
                           {isOut && (
@@ -566,18 +622,71 @@ export default function TeamInboxPage() {
                     <Paperclip className="h-3.5 w-3.5" /> Attach
                   </Button>
                   <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileUpload} />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      setComposerText(
-                        'Hello! Welcome to Apple Interiors Hyderabad — We build your Dream. How can we help with your home interiors today?'
-                      )
-                    }
-                  >
-                    <Zap className="h-3.5 w-3.5" /> Quick Reply
-                  </Button>
+                  <div className="relative">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setShowQuickReplies((s) => !s);
+                        setShowEmojis(false);
+                      }}
+                    >
+                      <Zap className="h-3.5 w-3.5" /> Quick Replies
+                    </Button>
+                    {showQuickReplies && (
+                      <div className="absolute bottom-9 left-0 z-30 w-64 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg space-y-1">
+                        {quickReplies.length === 0 ? (
+                          <div className="p-2 text-xs text-[var(--muted-foreground)]">No saved replies yet.</div>
+                        ) : (
+                          quickReplies.map((qr) => (
+                            <button
+                              key={qr.id}
+                              type="button"
+                              onClick={() => {
+                                setComposerText(qr.body);
+                                setShowQuickReplies(false);
+                              }}
+                              className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--surface-muted)]"
+                            >
+                              <div className="font-mono font-semibold text-[#CA8A04]">{qr.shortcut}</div>
+                              <div className="truncate text-[var(--muted-foreground)]">{qr.title}</div>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setShowEmojis((s) => !s);
+                        setShowQuickReplies(false);
+                      }}
+                    >
+                      <Smile className="h-3.5 w-3.5" />
+                    </Button>
+                    {showEmojis && (
+                      <div className="absolute bottom-9 left-0 z-30 flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg">
+                        {COMMON_EMOJIS.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => {
+                              setComposerText((prev) => prev + em);
+                              setShowEmojis(false);
+                            }}
+                            className="rounded p-1 text-base hover:bg-[var(--surface-muted)]"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex gap-2">

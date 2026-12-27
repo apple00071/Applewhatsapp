@@ -15,14 +15,17 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { toast } from 'sonner';
-import { Save, Play, Rocket, Plus, Trash2, X } from 'lucide-react';
-import { Button, Card, Input, Select, Textarea } from '@/components/ui/primitives';
+import { Save, Play, Rocket, Plus, Trash2, X, History } from 'lucide-react';
+import { formatDateTimeIST } from '@/lib/utils';
+import { Badge, Button, Card, Input, Select, Textarea } from '@/components/ui/primitives';
 
 export default function AutomationBuilderPage() {
   const { id } = useParams<{ id: string }>();
   const [name, setName] = useState('Workflow Builder');
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [executions, setExecutions] = useState<Array<{ id: string; status: string; started_at: string; error_message: string | null }>>([]);
+  const [showLogs, setShowLogs] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -34,6 +37,7 @@ export default function AutomationBuilderPage() {
           setName(json.data.automation.name);
           setNodes(json.data.automation.nodes ?? []);
           setEdges(json.data.automation.edges ?? []);
+          setExecutions(json.data.executions ?? []);
         }
       });
   }, [id, setNodes, setEdges]);
@@ -133,6 +137,9 @@ export default function AutomationBuilderPage() {
           </Button>
           <Button size="sm" variant="outline" onClick={() => addNode('flow_control', 'Delay: Wait')}>
             <Plus className="h-3.5 w-3.5" /> Delay
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setShowLogs((s) => !s)}>
+            <History className="h-3.5 w-3.5" /> Logs ({executions.length})
           </Button>
           <Button size="sm" variant="outline" onClick={handleTest}>
             <Play className="h-3.5 w-3.5" /> Test
@@ -355,6 +362,32 @@ export default function AutomationBuilderPage() {
                 <Save className="h-3.5 w-3.5" /> Apply & Save
               </Button>
             </div>
+          </Card>
+        )}
+
+        {showLogs && !selectedNode && (
+          <Card className="w-80 shrink-0 overflow-y-auto p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+              <span className="font-semibold">Execution Logs</span>
+              <button onClick={() => setShowLogs(false)}><X className="h-4 w-4" /></button>
+            </div>
+            {executions.length === 0 ? (
+              <p className="text-[var(--muted-foreground)]">No workflow executions recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {executions.map((ex) => (
+                  <div key={ex.id} className="py-2 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Badge variant={ex.status === 'completed' ? 'success' : ex.status === 'failed' ? 'danger' : 'outline'}>
+                        {ex.status}
+                      </Badge>
+                      <span className="text-[11px] text-[var(--muted-foreground)]">{formatDateTimeIST(ex.started_at)}</span>
+                    </div>
+                    {ex.error_message && <p className="text-red-500">{ex.error_message}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
         )}
       </div>
