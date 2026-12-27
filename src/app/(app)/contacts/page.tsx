@@ -74,6 +74,23 @@ export default function ContactsPage() {
     queryClient.invalidateQueries({ queryKey: ['contacts'] });
   };
 
+  const handleToggleConsent = async (c: ContactRow) => {
+    const nextConsent = !c.marketing_consent;
+    const res = await fetch('/api/contacts', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: c.id,
+        marketing_consent: nextConsent,
+        ...(nextConsent ? { opt_out: false } : {}),
+      }),
+    });
+    const json = await res.json();
+    if (!json.ok) return toast.error(json.error);
+    toast.success(nextConsent ? 'Contact marked as Opted In' : 'Marketing consent removed');
+    queryClient.invalidateQueries({ queryKey: ['contacts'] });
+  };
+
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this contact permanently?')) return;
     const res = await fetch(`/api/contacts?id=${id}`, { method: 'DELETE' });
@@ -214,7 +231,10 @@ export default function ContactsPage() {
                     )}
                   </td>
                   <td className="px-4 py-2.5 text-[var(--muted-foreground)]">{formatDateTimeIST(c.created_at)}</td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-4 py-2.5 text-right space-x-1">
+                    <Button variant="outline" size="sm" onClick={() => handleToggleConsent(c)}>
+                      {c.marketing_consent ? 'Revoke Opt-In' : 'Mark Opted In'}
+                    </Button>
                     <Button variant="ghost" size="sm" onClick={() => handleDelete(c.id)}>
                       <Trash2 className="h-3.5 w-3.5 text-red-500" />
                     </Button>
