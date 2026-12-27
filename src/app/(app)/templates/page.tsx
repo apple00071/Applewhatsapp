@@ -38,6 +38,8 @@ export default function TemplatesPage() {
   const [testPhone, setTestPhone] = useState('');
   const [testVar1, setTestVar1] = useState('Customer');
   const [buttons, setButtons] = useState<TemplateButtonDraft[]>([]);
+  const [parameterFormat, setParameterFormat] = useState<'POSITIONAL' | 'NAMED'>('POSITIONAL');
+  const [varSamples, setVarSamples] = useState<Record<string, string>>({ '1': 'Customer' });
   const [form, setForm] = useState({
     name: '',
     language: 'en',
@@ -45,8 +47,12 @@ export default function TemplatesPage() {
     headerText: '',
     bodyText: 'Hello {{1}}, thank you for contacting Apple Interiors Hyderabad!',
     footerText: 'Apple Interiors — We build your Dream',
-    sampleVar1: 'Customer',
   });
+
+  // Extract unique {{...}} variables in order of appearance
+  const detectedVars = Array.from(
+    new Set(Array.from(form.bodyText.matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g)).map((m) => m[1]))
+  );
 
   const openEditModal = (tpl: TemplateRow) => {
     const header = tpl.components?.find((c) => c.type === 'HEADER')?.text ?? '';
@@ -68,8 +74,11 @@ export default function TemplatesPage() {
       headerText: header,
       bodyText: body,
       footerText: footer,
-      sampleVar1: 'Customer',
     });
+    const matches = Array.from(new Set(Array.from(body.matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g)).map((m) => m[1])));
+    const isNamed = matches.some((v) => !/^\d+$/.test(v));
+    setParameterFormat(isNamed ? 'NAMED' : 'POSITIONAL');
+    setVarSamples(Object.fromEntries(matches.map((v) => [v, v === '1' ? 'Customer' : `Sample ${v}`])));
     setShowCreate(true);
   };
 
@@ -104,11 +113,25 @@ export default function TemplatesPage() {
     if (form.headerText.trim()) {
       components.push({ type: 'HEADER', format: 'TEXT', text: form.headerText.trim() });
     }
-    components.push({
+    const bodyComponent: Record<string, unknown> = {
       type: 'BODY',
       text: form.bodyText,
-      ...(form.bodyText.includes('{{1}}') ? { example: { body_text: [[form.sampleVar1 || 'Customer']] } } : {}),
-    });
+    };
+    if (detectedVars.length > 0) {
+      if (parameterFormat === 'NAMED') {
+        bodyComponent.example = {
+          body_text_named_params: detectedVars.map((v) => ({
+            param_name: v,
+            example: varSamples[v] || v,
+          })),
+        };
+      } else {
+        bodyComponent.example = {
+          body_text: [detectedVars.map((v) => varSamples[v] || 'Sample')],
+        };
+      }
+    }
+    components.push(bodyComponent);
     if (form.footerText.trim()) {
       components.push({ type: 'FOOTER', text: form.footerText.trim() });
     }
@@ -141,6 +164,7 @@ export default function TemplatesPage() {
               name: form.name.trim(),
               language: form.language,
               category: form.category,
+              parameter_format: parameterFormat,
               components,
             }
       ),
@@ -289,17 +313,53 @@ export default function TemplatesPage() {
                 value={form.headerText}
                 onChange={(e) => setForm({ ...form, headerText: e.target.value })}
               />
+              <div className="flex items-center justify-between gap-2">
+                <Select
+                  value={parameterFormat}
+                  onChange={(e) => setParameterFormat(e.target.value as 'POSITIONAL' | 'NAMED')}
+                  className="w-56"
+                >
+                  <option value="POSITIONAL">Variable Type: Positional ({'{{1}}, {{2}}'})</option>
+                  <option value="NAMED">Variable Type: Named ({'{{customer_name}}'})</option>
+                </Select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const nextToken =
+                      parameterFormat === 'POSITIONAL'
+                        ? `{{${detectedVars.length + 1}}}`
+                        : `{{var_${detectedVars.length + 1}}}`;
+                    setForm({ ...form, bodyText: `${form.bodyText} ${nextToken}`.trim() });
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Insert Variable
+                </Button>
+              </div>
               <Textarea
                 required
-                placeholder="Body text (use {{1}} for variables)"
+                placeholder="Body text (use {{1}}, {{2}} or {{customer_name}})"
                 value={form.bodyText}
                 onChange={(e) => setForm({ ...form, bodyText: e.target.value })}
               />
-              <Input
-                placeholder="Sample value for {{1}}"
-                value={form.sampleVar1}
-                onChange={(e) => setForm({ ...form, sampleVar1: e.target.value })}
-              />
+              {detectedVars.length > 0 && (
+                <div className="space-y-1.5 rounded border border-[var(--border)] p-2.5">
+                  <div className="font-medium text-[11px] text-[var(--muted-foreground)]">
+                    Variable Samples ({detectedVars.length} detected)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {detectedVars.map((v) => (
+                      <Input
+                        key={v}
+                        placeholder={`Sample for {{${v}}}`}
+                        value={varSamples[v] ?? ''}
+                        onChange={(e) => setVarSamples({ ...varSamples, [v]: e.target.value })}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
               <Input
                 placeholder="Optional Footer Text"
                 value={form.footerText}

@@ -11,6 +11,7 @@ const CreateTemplateSchema = z.object({
   name: z.string().min(2).max(512).regex(/^[a-z0-9_]+$/, 'Lowercase letters, numbers, underscores only'),
   language: z.string().min(2).default('en'),
   category: z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']),
+  parameter_format: z.enum(['POSITIONAL', 'NAMED']).optional(),
   components: z.array(z.record(z.string(), z.unknown())).min(1),
 });
 
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
     return apiError('Invalid template payload', 400, parsed.error.flatten());
   }
 
-  const { name, language, category, components } = parsed.data;
+  const { name, language, category, parameter_format, components } = parsed.data;
   const admin = createAdminClient();
 
   let metaId: string | null = null;
@@ -45,7 +46,13 @@ export async function POST(request: NextRequest) {
 
   if (!serverEnv.app.demoMode && serverEnv.whatsapp.accessToken) {
     try {
-      const metaRes = await createMetaTemplate({ name, language, category, components });
+      const metaRes = await createMetaTemplate({
+        name,
+        language,
+        category,
+        ...(parameter_format ? { parameter_format } : {}),
+        components,
+      });
       metaId = metaRes.id;
       status = metaRes.status ?? 'PENDING';
     } catch (err) {
