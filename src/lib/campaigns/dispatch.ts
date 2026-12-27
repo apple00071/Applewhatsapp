@@ -87,6 +87,46 @@ export async function dispatchCampaignBatch(campaignId: string, batchSize = 50) 
           sent_at: new Date().toISOString(),
         })
         .eq('id', rec.id);
+
+      // Also record in conversations & messages so Team Inbox shows campaign outreach
+      const now = new Date().toISOString();
+      const { data: existingConv } = await admin
+        .from('conversations')
+        .select('id')
+        .eq('contact_id', rec.contact_id)
+        .maybeSingle();
+
+      const convId =
+        existingConv?.id ??
+        (
+          await admin
+            .from('conversations')
+            .insert({ contact_id: rec.contact_id, status: 'open' })
+            .select('id')
+            .single()
+        ).data?.id;
+
+      if (convId) {
+        await admin.from('messages').insert({
+          conversation_id: convId,
+          contact_id: rec.contact_id,
+          wamid: res.wamid ?? null,
+          direction: 'outbound',
+          source: 'campaign',
+          message_type: 'template',
+          body: `Campaign template: ${template.name}`,
+          template_name: template.name,
+          template_language: template.language,
+          status: 'accepted',
+          campaign_id: campaignId,
+          status_updated_at: now,
+        });
+        await admin
+          .from('conversations')
+          .update({ last_message_at: now, last_message_preview: `Template: ${template.name}` })
+          .eq('id', convId);
+      }
+
       processed++;
     } else {
       const kind = classifyMetaError(res.errorCode);

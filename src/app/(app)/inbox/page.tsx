@@ -124,7 +124,15 @@ export default function TeamInboxPage() {
     },
   });
 
-  const { data: templates = [] } = useQuery<Array<{ id: string; name: string; language: string; status: string }>>({
+  const { data: templates = [] } = useQuery<
+    Array<{
+      id: string;
+      name: string;
+      language: string;
+      status: string;
+      components?: Array<{ type: string; text?: string }>;
+    }>
+  >({
     queryKey: ['templates-list'],
     queryFn: async () => {
       const res = await fetch('/api/whatsapp/templates');
@@ -245,6 +253,19 @@ export default function TeamInboxPage() {
     setSending(true);
     try {
       const tpl = templates.find((t) => t.name === selectedTemplate);
+      const bodyText = tpl?.components?.find((c) => c.type === 'BODY')?.text ?? '';
+      const vars = Array.from(new Set(Array.from(bodyText.matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g)).map((m) => m[1])));
+      const customerName = activeConv?.contacts?.display_name || 'Customer';
+      const templateComponents =
+        vars.length > 0
+          ? [
+              {
+                type: 'body',
+                parameters: vars.map(() => ({ type: 'text', text: customerName })),
+              },
+            ]
+          : [];
+
       const res = await fetch('/api/whatsapp/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -253,6 +274,7 @@ export default function TeamInboxPage() {
           type: 'template',
           templateName: selectedTemplate,
           templateLanguage: tpl?.language ?? 'en',
+          templateComponents,
         }),
       });
       const json = await res.json();
@@ -260,6 +282,7 @@ export default function TeamInboxPage() {
       toast.success('Template message sent');
       setShowTemplateModal(false);
       queryClient.invalidateQueries({ queryKey: ['conversation-thread', selectedId] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Template send failed');
     } finally {
