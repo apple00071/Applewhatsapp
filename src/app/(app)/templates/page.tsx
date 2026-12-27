@@ -23,6 +23,12 @@ interface TemplateRow {
   }>;
 }
 
+interface TemplateButtonDraft {
+  type: 'URL' | 'PHONE_NUMBER' | 'QUICK_REPLY';
+  text: string;
+  value: string;
+}
+
 export default function TemplatesPage() {
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
@@ -31,6 +37,7 @@ export default function TemplatesPage() {
   const [testingTemplate, setTestingTemplate] = useState<TemplateRow | null>(null);
   const [testPhone, setTestPhone] = useState('');
   const [testVar1, setTestVar1] = useState('Customer');
+  const [buttons, setButtons] = useState<TemplateButtonDraft[]>([]);
   const [form, setForm] = useState({
     name: '',
     language: 'en',
@@ -39,17 +46,21 @@ export default function TemplatesPage() {
     bodyText: 'Hello {{1}}, thank you for contacting Apple Interiors Hyderabad!',
     footerText: 'Apple Interiors — We build your Dream',
     sampleVar1: 'Customer',
-    buttonType: 'NONE' as 'NONE' | 'URL' | 'PHONE_NUMBER' | 'QUICK_REPLY',
-    buttonText: 'Visit Website',
-    buttonValue: 'https://appleinteriors.in',
   });
 
   const openEditModal = (tpl: TemplateRow) => {
     const header = tpl.components?.find((c) => c.type === 'HEADER')?.text ?? '';
     const body = tpl.components?.find((c) => c.type === 'BODY')?.text ?? '';
     const footer = tpl.components?.find((c) => c.type === 'FOOTER')?.text ?? '';
-    const firstBtn = tpl.components?.find((c) => c.type === 'BUTTONS')?.buttons?.[0];
+    const tplBtns = tpl.components?.find((c) => c.type === 'BUTTONS')?.buttons ?? [];
     setEditingTemplate(tpl);
+    setButtons(
+      tplBtns.map((b) => ({
+        type: (b.type as TemplateButtonDraft['type']) ?? 'QUICK_REPLY',
+        text: b.text ?? '',
+        value: b.url ?? b.phone_number ?? '',
+      }))
+    );
     setForm({
       name: tpl.name,
       language: tpl.language,
@@ -58,9 +69,6 @@ export default function TemplatesPage() {
       bodyText: body,
       footerText: footer,
       sampleVar1: 'Customer',
-      buttonType: (firstBtn?.type as 'URL' | 'PHONE_NUMBER' | 'QUICK_REPLY') ?? 'NONE',
-      buttonText: firstBtn?.text ?? 'Visit Website',
-      buttonValue: firstBtn?.url ?? firstBtn?.phone_number ?? 'https://appleinteriors.in',
     });
     setShowCreate(true);
   };
@@ -104,23 +112,18 @@ export default function TemplatesPage() {
     if (form.footerText.trim()) {
       components.push({ type: 'FOOTER', text: form.footerText.trim() });
     }
-    if (form.buttonType !== 'NONE' && form.buttonText.trim()) {
-      if (form.buttonType === 'URL') {
-        components.push({
-          type: 'BUTTONS',
-          buttons: [{ type: 'URL', text: form.buttonText.trim(), url: form.buttonValue.trim() }],
-        });
-      } else if (form.buttonType === 'PHONE_NUMBER') {
-        components.push({
-          type: 'BUTTONS',
-          buttons: [{ type: 'PHONE_NUMBER', text: form.buttonText.trim(), phone_number: form.buttonValue.trim() }],
-        });
-      } else {
-        components.push({
-          type: 'BUTTONS',
-          buttons: [{ type: 'QUICK_REPLY', text: form.buttonText.trim() }],
-        });
-      }
+    const validButtons = buttons.filter((b) => b.text.trim());
+    if (validButtons.length > 0) {
+      components.push({
+        type: 'BUTTONS',
+        buttons: validButtons.map((b) =>
+          b.type === 'URL'
+            ? { type: 'URL', text: b.text.trim(), url: b.value.trim() }
+            : b.type === 'PHONE_NUMBER'
+              ? { type: 'PHONE_NUMBER', text: b.text.trim(), phone_number: b.value.trim() }
+              : { type: 'QUICK_REPLY', text: b.text.trim() }
+        ),
+      });
     }
 
     const res = await fetch('/api/whatsapp/templates', {
@@ -178,6 +181,7 @@ export default function TemplatesPage() {
             size="sm"
             onClick={() => {
               setEditingTemplate(null);
+              setButtons([]);
               setShowCreate(true);
             }}
           >
@@ -301,30 +305,72 @@ export default function TemplatesPage() {
                 value={form.footerText}
                 onChange={(e) => setForm({ ...form, footerText: e.target.value })}
               />
-              <div className="grid grid-cols-3 gap-2">
-                <Select
-                  value={form.buttonType}
-                  onChange={(e) => setForm({ ...form, buttonType: e.target.value as 'NONE' | 'URL' | 'PHONE_NUMBER' | 'QUICK_REPLY' })}
-                >
-                  <option value="NONE">No Button</option>
-                  <option value="URL">Website URL Button</option>
-                  <option value="PHONE_NUMBER">Phone Call Button</option>
-                  <option value="QUICK_REPLY">Quick Reply Button</option>
-                </Select>
-                {form.buttonType !== 'NONE' && (
-                  <Input
-                    placeholder="Button Label"
-                    value={form.buttonText}
-                    onChange={(e) => setForm({ ...form, buttonText: e.target.value })}
-                  />
-                )}
-                {(form.buttonType === 'URL' || form.buttonType === 'PHONE_NUMBER') && (
-                  <Input
-                    placeholder={form.buttonType === 'URL' ? 'https://appleinteriors.in' : '+919603960337'}
-                    value={form.buttonValue}
-                    onChange={(e) => setForm({ ...form, buttonValue: e.target.value })}
-                  />
-                )}
+              <div className="space-y-2 border-t border-[var(--border)] pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">Buttons ({buttons.length}/10)</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={buttons.length >= 10}
+                    onClick={() =>
+                      setButtons((prev) => [
+                        ...prev,
+                        { type: 'QUICK_REPLY', text: '', value: '' },
+                      ])
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Button
+                  </Button>
+                </div>
+                {buttons.map((btn, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                    <Select
+                      className="col-span-4"
+                      value={btn.type}
+                      onChange={(e) => {
+                        const next = [...buttons];
+                        next[idx] = { ...btn, type: e.target.value as TemplateButtonDraft['type'] };
+                        setButtons(next);
+                      }}
+                    >
+                      <option value="QUICK_REPLY">Quick Reply</option>
+                      <option value="URL">Website URL</option>
+                      <option value="PHONE_NUMBER">Phone Call</option>
+                    </Select>
+                    <Input
+                      className={btn.type === 'QUICK_REPLY' ? 'col-span-7' : 'col-span-3'}
+                      placeholder="Label"
+                      value={btn.text}
+                      onChange={(e) => {
+                        const next = [...buttons];
+                        next[idx] = { ...btn, text: e.target.value };
+                        setButtons(next);
+                      }}
+                    />
+                    {btn.type !== 'QUICK_REPLY' && (
+                      <Input
+                        className="col-span-4"
+                        placeholder={btn.type === 'URL' ? 'https://...' : '+91...'}
+                        value={btn.value}
+                        onChange={(e) => {
+                          const next = [...buttons];
+                          next[idx] = { ...btn, value: e.target.value };
+                          setButtons(next);
+                        }}
+                      />
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="col-span-1 px-0"
+                      onClick={() => setButtons((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-red-500" />
+                    </Button>
+                  </div>
+                ))}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button
