@@ -1,0 +1,182 @@
+'use client';
+
+import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { Button, Card, Input, Select, Textarea } from '@/components/ui/primitives';
+
+export default function NewCampaignPage() {
+  const router = useRouter();
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('festival');
+  const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
+  const [templateId, setTemplateId] = useState('');
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const { data: contactsData } = useQuery<{
+    items: Array<{ id: string; display_name: string; phone_e164: string; marketing_consent: boolean; opt_out: boolean }>;
+  }>({
+    queryKey: ['contacts-campaign'],
+    queryFn: async () => {
+      const res = await fetch('/api/contacts?pageSize=100');
+      const json = await res.json();
+      return json.ok ? json.data : { items: [] };
+    },
+  });
+
+  const { data: templates = [] } = useQuery<Array<{ id: string; name: string; status: string; category: string }>>({
+    queryKey: ['templates-approved'],
+    queryFn: async () => {
+      const res = await fetch('/api/whatsapp/templates');
+      const json = await res.json();
+      return json.ok ? json.data.filter((t: { status: string }) => t.status === 'APPROVED') : [];
+    },
+  });
+
+  const contacts = contactsData?.items ?? [];
+  const eligibleSelected = contacts.filter(
+    (c) => selectedContactIds.includes(c.id) && c.marketing_consent && !c.opt_out
+  );
+
+  const toggleContact = (id: string) => {
+    setSelectedContactIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectAllOptedIn = () => {
+    setSelectedContactIds(contacts.filter((c) => c.marketing_consent && !c.opt_out).map((c) => c.id));
+  };
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/campaigns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          description,
+          category,
+          templateId,
+          recipientIds: selectedContactIds,
+          scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success('Campaign created');
+      router.push('/campaigns');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create campaign');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <div>
+        <h1 className="text-lg font-semibold">Create Campaign (Step {step} of 5)</h1>
+        <p className="text-xs text-[var(--muted-foreground)]">
+          Only opted-in contacts without opt-out suppression will receive marketing messages.
+        </p>
+      </div>
+
+      <Card className="p-5 space-y-4">
+        {step === 1 && (
+          <div className="space-y-3 text-xs">
+            <h2 className="text-sm font-semibold">Step 1 — Campaign Details</h2>
+            <Input required placeholder="Campaign Name (e.g., Ugadi 2026 Wishes)" value={name} onChange={(e) => setName(e.target.value)} />
+            <Textarea placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="festival">Festival Wishes (Ugadi / Sankranti / Diwali)</option>
+              <option value="promotional">Promotional Offer</option>
+              <option value="announcement">New Project Announcement</option>
+              <option value="consultation">Consultation Invitation</option>
+            </Select>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Step 2 — Select Recipients ({selectedContactIds.length} selected)</h2>
+              <Button size="sm" variant="outline" onClick={selectAllOptedIn}>Select All Opted-In</Button>
+            </div>
+            <div className="max-h-64 overflow-y-auto divide-y divide-[var(--border)] border border-[var(--border)] rounded">
+              {contacts.map((c) => (
+                <label key={c.id} className="flex items-center justify-between px-3 py-2 hover:bg-[var(--surface-muted)]">
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={selectedContactIds.includes(c.id)}
+                      onChange={() => toggleContact(c.id)}
+                    />
+                    <span>{c.display_name} ({c.phone_e164})</span>
+                  </span>
+                  <span className="text-[11px] text-[var(--muted-foreground)]">
+                    {c.opt_out ? 'Opted Out' : c.marketing_consent ? 'Eligible' : 'No Consent'}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-3 text-xs">
+            <h2 className="text-sm font-semibold">Step 3 — Select Approved Template</h2>
+            <Select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+              <option value="">Choose an approved template...</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>{t.name} ({t.category})</option>
+              ))}
+            </Select>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div className="space-y-3 text-xs">
+            <h2 className="text-sm font-semibold">Step 4 — Schedule (Asia/Kolkata)</h2>
+            <p className="text-[var(--muted-foreground)]">Leave empty to save as Draft and start manually.</p>
+            <Input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+          </div>
+        )}
+
+        {step === 5 && (
+          <div className="space-y-2 text-xs">
+            <h2 className="text-sm font-semibold">Step 5 — Review & Confirm</h2>
+            <div><strong>Name:</strong> {name}</div>
+            <div><strong>Total Selected:</strong> {selectedContactIds.length}</div>
+            <div><strong>Eligible (Opted-In):</strong> {eligibleSelected.length}</div>
+            <div><strong>Ineligible / Opted-Out Removed:</strong> {selectedContactIds.length - eligibleSelected.length}</div>
+            <div><strong>Schedule:</strong> {scheduledAt ? scheduledAt : 'Save as Draft'} (Asia/Kolkata)</div>
+          </div>
+        )}
+
+        <div className="flex justify-between pt-4 border-t border-[var(--border)]">
+          <Button variant="outline" disabled={step === 1} onClick={() => setStep((s) => s - 1)}>
+            Back
+          </Button>
+          {step < 5 ? (
+            <Button
+              onClick={() => setStep((s) => s + 1)}
+              disabled={(step === 1 && !name.trim()) || (step === 2 && selectedContactIds.length === 0) || (step === 3 && !templateId)}
+            >
+              Next
+            </Button>
+          ) : (
+            <Button variant="whatsapp" onClick={handleSubmit} disabled={submitting}>
+              {submitting ? 'Creating...' : 'Create Campaign'}
+            </Button>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
