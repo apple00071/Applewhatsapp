@@ -177,6 +177,17 @@ export function sendCtaUrlMessage(params: {
   });
 }
 
+export function sendReactionMessage(params: { to: string; messageId: string; emoji: string }) {
+  return sendMetaMessage({
+    to: params.to,
+    type: 'reaction',
+    reaction: {
+      message_id: params.messageId,
+      emoji: params.emoji,
+    },
+  });
+}
+
 export async function getPhoneNumberDetails() {
   if (serverEnv.app.demoMode) {
     return {

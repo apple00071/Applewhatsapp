@@ -92,6 +92,8 @@ export default function TeamInboxPage() {
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [showNewConvModal, setShowNewConvModal] = useState(false);
   const [showQuickReplies, setShowQuickReplies] = useState(false);
+  const [newQrShortcut, setNewQrShortcut] = useState('');
+  const [newQrBody, setNewQrBody] = useState('');
   const [showEmojis, setShowEmojis] = useState(false);
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const [selectedTemplate, setSelectedTemplate] = useState('new_lead_welcome');
@@ -658,25 +660,66 @@ export default function TeamInboxPage() {
                       <Zap className="h-3.5 w-3.5" /> Quick Replies
                     </Button>
                     {showQuickReplies && (
-                      <div className="absolute bottom-9 left-0 z-30 w-64 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg space-y-1">
-                        {quickReplies.length === 0 ? (
-                          <div className="p-2 text-xs text-[var(--muted-foreground)]">No saved replies yet.</div>
-                        ) : (
-                          quickReplies.map((qr) => (
-                            <button
-                              key={qr.id}
-                              type="button"
-                              onClick={() => {
-                                setComposerText(qr.body);
-                                setShowQuickReplies(false);
-                              }}
-                              className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--surface-muted)]"
-                            >
-                              <div className="font-mono font-semibold text-[#CA8A04]">{qr.shortcut}</div>
-                              <div className="truncate text-[var(--muted-foreground)]">{qr.title}</div>
-                            </button>
-                          ))
-                        )}
+                      <div className="absolute bottom-9 left-0 z-30 w-72 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 shadow-lg space-y-2">
+                        <div className="max-h-40 overflow-y-auto space-y-1">
+                          {quickReplies.length === 0 ? (
+                            <div className="p-2 text-xs text-[var(--muted-foreground)]">No saved replies yet.</div>
+                          ) : (
+                            quickReplies.map((qr) => (
+                              <button
+                                key={qr.id}
+                                type="button"
+                                onClick={() => {
+                                  setComposerText(qr.body);
+                                  setShowQuickReplies(false);
+                                }}
+                                className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--surface-muted)]"
+                              >
+                                <div className="font-mono font-semibold text-[#CA8A04]">{qr.shortcut}</div>
+                                <div className="truncate text-[var(--muted-foreground)]">{qr.title}</div>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                        <div className="border-t border-[var(--border)] pt-2 space-y-1.5">
+                          <Input
+                            placeholder="/shortcut"
+                            value={newQrShortcut}
+                            onChange={(e) => setNewQrShortcut(e.target.value)}
+                            className="h-7 text-xs"
+                          />
+                          <Input
+                            placeholder="Reply message..."
+                            value={newQrBody}
+                            onChange={(e) => setNewQrBody(e.target.value)}
+                            className="h-7 text-xs"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="w-full h-7 text-xs"
+                            disabled={!newQrShortcut.trim() || !newQrBody.trim()}
+                            onClick={async () => {
+                              const res = await fetch('/api/quick-replies', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  shortcut: newQrShortcut.trim(),
+                                  title: newQrShortcut.trim(),
+                                  body: newQrBody.trim(),
+                                }),
+                              });
+                              const json = await res.json();
+                              if (!json.ok) return toast.error(json.error);
+                              toast.success('Quick reply saved');
+                              setNewQrShortcut('');
+                              setNewQrBody('');
+                              queryClient.invalidateQueries({ queryKey: ['quick-replies'] });
+                            }}
+                          >
+                            Save Quick Reply
+                          </Button>
+                        </div>
                       </div>
                     )}
                   </div>

@@ -107,16 +107,31 @@ export async function POST(request: NextRequest) {
   }
 
   if (eligible.length > 0) {
-    const recipientRows = eligible.map((c) => ({
-      campaign_id: campaign.id,
-      contact_id: c.id,
-      phone_e164: c.phone_e164,
-      variables: {
-        '1': c.first_name || c.display_name || 'Customer',
-      },
-      status: 'queued',
-      idempotency_key: `cr_${campaign.id}_${c.id}`,
-    }));
+    const mapping = input.variableMapping ?? {};
+    const recipientRows = eligible.map((c) => {
+      const resolvedVars: Record<string, string> = {};
+      const keys = Object.keys(mapping);
+      if (keys.length === 0) {
+        resolvedVars['1'] = c.first_name || c.display_name || 'Customer';
+      } else {
+        for (const k of keys) {
+          const source = mapping[k];
+          if (source === 'first_name') resolvedVars[k] = c.first_name || c.display_name || 'Customer';
+          else if (source === 'display_name') resolvedVars[k] = c.display_name || 'Customer';
+          else if (source === 'location') resolvedVars[k] = c.location || 'Hyderabad';
+          else if (source === 'bhk_config') resolvedVars[k] = c.bhk_config || 'Home';
+          else resolvedVars[k] = source || 'Customer';
+        }
+      }
+      return {
+        campaign_id: campaign.id,
+        contact_id: c.id,
+        phone_e164: c.phone_e164,
+        variables: resolvedVars,
+        status: 'queued',
+        idempotency_key: `cr_${campaign.id}_${c.id}`,
+      };
+    });
 
     await admin.from('campaign_recipients').insert(recipientRows);
   }

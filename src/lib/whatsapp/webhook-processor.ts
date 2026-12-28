@@ -3,6 +3,7 @@ import { serverEnv } from '@/lib/env';
 import { normalizePhoneE164 } from '@/lib/phone';
 import { detectOptOutKeyword, shouldUpdateMessageStatus } from '@/lib/whatsapp/webhook';
 import { getMetaMediaMetadata } from '@/lib/whatsapp/client';
+import { triggerInboundAutomations } from '@/lib/automations/runner';
 
 interface MetaWebhookPayload {
   object?: string;
@@ -239,6 +240,14 @@ async function handleMessagesField(
         source: 'whatsapp_keyword',
         consent_at: new Date().toISOString(),
         metadata: { keyword: matchedKeyword, message_id: inserted?.id },
+      });
+    } else if (inserted?.id) {
+      await triggerInboundAutomations({
+        triggerType: msgType === 'interactive' ? 'button_clicked' : 'new_incoming_message',
+        contactId: ctx.contactId,
+        conversationId: ctx.conversationId,
+        triggerEventId: wamid,
+        messageText: bodyText,
       });
     }
   }

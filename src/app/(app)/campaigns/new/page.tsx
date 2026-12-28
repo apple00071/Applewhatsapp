@@ -15,11 +15,20 @@ export default function NewCampaignPage() {
   const [category, setCategory] = useState('festival');
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
   const [templateId, setTemplateId] = useState('');
+  const [variableMapping, setVariableMapping] = useState<Record<string, string>>({ '1': 'first_name' });
   const [scheduledAt, setScheduledAt] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const { data: contactsData } = useQuery<{
-    items: Array<{ id: string; display_name: string; phone_e164: string; marketing_consent: boolean; opt_out: boolean }>;
+    items: Array<{
+      id: string;
+      display_name: string;
+      phone_e164: string;
+      location?: string | null;
+      bhk_config?: string | null;
+      marketing_consent: boolean;
+      opt_out: boolean;
+    }>;
   }>({
     queryKey: ['contacts-campaign'],
     queryFn: async () => {
@@ -29,7 +38,15 @@ export default function NewCampaignPage() {
     },
   });
 
-  const { data: templates = [] } = useQuery<Array<{ id: string; name: string; status: string; category: string }>>({
+  const { data: templates = [] } = useQuery<
+    Array<{
+      id: string;
+      name: string;
+      status: string;
+      category: string;
+      components?: Array<{ type: string; text?: string }>;
+    }>
+  >({
     queryKey: ['templates-approved'],
     queryFn: async () => {
       const res = await fetch('/api/whatsapp/templates');
@@ -37,6 +54,12 @@ export default function NewCampaignPage() {
       return json.ok ? json.data.filter((t: { status: string }) => t.status === 'APPROVED') : [];
     },
   });
+
+  const selectedTpl = templates.find((t) => t.id === templateId);
+  const tplBodyText = selectedTpl?.components?.find((c) => c.type === 'BODY')?.text ?? '';
+  const detectedVars = Array.from(
+    new Set(Array.from(tplBodyText.matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g)).map((m) => m[1]))
+  );
 
   const contacts = contactsData?.items ?? [];
   const eligibleSelected = contacts.filter(
@@ -65,6 +88,7 @@ export default function NewCampaignPage() {
           category,
           templateId,
           recipientIds: selectedContactIds,
+          variableMapping,
           scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
         }),
       });
@@ -140,13 +164,49 @@ export default function NewCampaignPage() {
 
         {step === 3 && (
           <div className="space-y-3 text-xs">
-            <h2 className="text-sm font-semibold">Step 3 — Select Approved Template</h2>
+            <h2 className="text-sm font-semibold">Step 3 — Select Approved Template & Map Variables</h2>
             <Select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
               <option value="">Choose an approved template...</option>
               {templates.map((t) => (
                 <option key={t.id} value={t.id}>{t.name} ({t.category})</option>
               ))}
             </Select>
+            {detectedVars.length > 0 && (
+              <div className="space-y-2 rounded border border-[var(--border)] p-3">
+                <div className="font-medium">Personalization Mapping</div>
+                {detectedVars.map((v) => (
+                  <div key={v} className="grid grid-cols-3 items-center gap-2">
+                    <span className="font-mono">{`{{${v}}}`}</span>
+                    <Select
+                      className="col-span-2"
+                      value={variableMapping[v] ?? 'first_name'}
+                      onChange={(e) => setVariableMapping({ ...variableMapping, [v]: e.target.value })}
+                    >
+                      <option value="first_name">Customer First Name</option>
+                      <option value="display_name">Customer Full Name</option>
+                      <option value="location">Property Location</option>
+                      <option value="bhk_config">BHK Configuration</option>
+                      <option value="Hyderabad">Static: Hyderabad</option>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            )}
+            {tplBodyText && (
+              <div className="rounded bg-[var(--surface-muted)] p-3">
+                <div className="mb-1 text-[10px] font-semibold uppercase text-[var(--muted-foreground)]">Preview</div>
+                <div className="whitespace-pre-wrap">
+                  {tplBodyText.replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (_m, k) => {
+                    const first = eligibleSelected[0];
+                    const map = variableMapping[k] ?? 'first_name';
+                    if (map === 'first_name' || map === 'display_name') return first?.display_name || 'Pavan';
+                    if (map === 'location') return first?.location || 'Jubilee Hills';
+                    if (map === 'bhk_config') return first?.bhk_config || '3BHK';
+                    return map;
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
