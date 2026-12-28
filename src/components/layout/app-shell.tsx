@@ -96,6 +96,17 @@ export function AppShell({
   const [searchQuery, setSearchQuery] = useState('');
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<Array<{ id: string; title: string; body: string | null; is_read: boolean }>>([]);
+
+  const loadNotifications = async () => {
+    const next = !showNotifications;
+    setShowNotifications(next);
+    if (next) {
+      const res = await fetch('/api/notifications');
+      const json = await res.json().catch(() => null);
+      if (json?.ok) setNotifications(json.data);
+    }
+  };
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,7 +265,7 @@ export function AppShell({
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setShowNotifications((s) => !s)}
+                onClick={loadNotifications}
                 aria-label="Notifications"
               >
                 <Bell className="h-4 w-4" />
@@ -264,15 +275,29 @@ export function AppShell({
                   <div className="flex items-center justify-between border-b border-[var(--border)] pb-2 mb-2">
                     <span className="text-xs font-semibold">Notifications</span>
                     <button
-                      className="text-[11px] text-[var(--muted-foreground)] hover:underline"
-                      onClick={() => setShowNotifications(false)}
+                      className="text-[11px] text-[#CA8A04] hover:underline"
+                      onClick={async () => {
+                        await fetch('/api/notifications', { method: 'PATCH' });
+                        setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+                      }}
                     >
-                      Close
+                      Mark all read
                     </button>
                   </div>
-                  <p className="text-xs text-[var(--muted-foreground)] py-4 text-center">
-                    Real-time inbox & campaign alerts appear here.
-                  </p>
+                  {notifications.length === 0 ? (
+                    <p className="text-xs text-[var(--muted-foreground)] py-4 text-center">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border)]">
+                      {notifications.map((n) => (
+                        <div key={n.id} className={cn('py-2 text-xs', !n.is_read && 'font-medium')}>
+                          <div>{n.title}</div>
+                          {n.body && <div className="text-[11px] text-[var(--muted-foreground)]">{n.body}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

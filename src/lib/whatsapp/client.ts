@@ -93,6 +93,17 @@ export function sendTextMessage(params: { to: string; body: string; replyToWamid
   });
 }
 
+export function sendReactionMessage(params: { to: string; messageId: string; emoji: string }) {
+  return sendMetaMessage({
+    to: params.to,
+    type: 'reaction',
+    reaction: {
+      message_id: params.messageId,
+      emoji: params.emoji,
+    },
+  });
+}
+
 export function sendTemplateMessage(params: {
   to: string;
   templateName: string;
@@ -173,17 +184,6 @@ export function sendCtaUrlMessage(params: {
           url: params.url,
         },
       },
-    },
-  });
-}
-
-export function sendReactionMessage(params: { to: string; messageId: string; emoji: string }) {
-  return sendMetaMessage({
-    to: params.to,
-    type: 'reaction',
-    reaction: {
-      message_id: params.messageId,
-      emoji: params.emoji,
     },
   });
 }

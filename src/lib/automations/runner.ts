@@ -3,7 +3,6 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { serverEnv } from '@/lib/env';
 import {
   evaluateCondition,
-  type EvaluationContext,
   type WorkflowEdge,
   type WorkflowNode,
 } from '@/lib/automations/engine';
@@ -15,239 +14,191 @@ import {
 } from '@/lib/whatsapp/client';
 import { getServiceWindowStatus } from '@/lib/whatsapp/window';
 
-export async function triggerInboundAutomations(params: {
-  triggerType: 'first_customer_message' | 'new_incoming_message' | 'keyword_received' | 'button_clicked';
+export async function runInboundAutomations(params: {
   contactId: string;
   conversationId: string;
-  triggerEventId: string;
-  messageText?: string;
+  phoneE164: string;
+  displayName: string;
+  marketingConsent: boolean;
+  optOut: boolean;
+  lastCustomerMessageAt: string | null;
+  messageText: string;
+  isFirstMessage: boolean;
+  wamid: string;
 }) {
+  if (params.optOut) return;
+
   const admin = createAdminClient();
+  const { data: conv } = await admin
+    .from('conversations')
+    .select('automation_paused')
+    .eq('id', params.conversationId)
+    .single();
 
-  const [{ data: conv }, { data: contact }, { data: automations }] = await Promise.all([
-    admin
-      .from('conversations')
-      .select('id, automation_paused, last_customer_message_at, assigned_to')
-      .eq('id', params.conversationId)
-      .single(),
-    admin
-      .from('contacts')
-      .select('id, phone_e164, display_name, first_name, marketing_consent, opt_out')
-      .eq('id', params.contactId)
-      .single(),
-    admin
-      .from('automations')
-      .select('*')
-      .eq('is_active', true),
-  ]);
+  if (conv?.automation_paused) return;
 
-  if (!conv || !contact || conv.automation_paused || contact.opt_out) {
-    return { triggered: 0 };
-  }
+  const { data: automations } = await admin
+    .from('automations')
+    .select('*')
+    .eq('is_active', true);
 
-  const evalCtx: EvaluationContext = {
-    marketingConsent: contact.marketing_consent,
-    optOut: contact.opt_out,
-    lastCustomerMessageAt: conv.last_customer_message_at,
-    messageText: params.messageText,
-    hasReplied: true,
-  };
+  if (!automations || automations.length === 0) return;
 
-  let triggered = 0;
-
-  for (const auto of automations ?? []) {
-    const nodes = (auto.nodes as WorkflowNode[]) ?? [];
-    const edges = (auto.edges as WorkflowEdge[]) ?? [];
-    const triggerNode = nodes.find((n) => n.type === 'trigger');
-    if (!triggerNode) continue;
-
-    const nodeTriggerType = String(triggerNode.data?.triggerType ?? auto.trigger_type);
+  for (const auto of automations) {
+    const triggerType = auto.trigger_type as string;
     const matchesTrigger =
-      nodeTriggerType === params.triggerType ||
-      (nodeTriggerType === 'new_incoming_message' && params.triggerType === 'first_customer_message');
+      triggerType === 'new_incoming_message' ||
+      (triggerType === 'first_customer_message' && params.isFirstMessage) ||
+      triggerType === 'keyword_received' ||
+      triggerType === 'button_clicked';
 
     if (!matchesTrigger) continue;
 
-    // Deduplicate execution per automation + triggerEventId
+    // Deduplicate by (automation_id, trigger_event_id)
     const { data: exec, error: execErr } = await admin
       .from('automation_executions')
       .insert({
         automation_id: auto.id,
         version: auto.active_version ?? 1,
-        contact_id: contact.id,
-        conversation_id: conv.id,
-        trigger_event_id: params.triggerEventId,
+        contact_id: params.contactId,
+        conversation_id: params.conversationId,
+        trigger_event_id: params.wamid,
         status: 'running',
-        current_node_id: triggerNode.id,
       })
       .select('id')
       .single();
 
     if (execErr || !exec) continue;
-    triggered++;
 
-    await walkWorkflowFromNode({
-      admin,
-      executionId: exec.id,
-      nodes,
-      edges,
-      currentNodeId: triggerNode.id,
-      contact,
-      conversation: conv,
-      evalCtx,
-      visited: new Set<string>(),
-    });
-  }
+    const nodes = (auto.nodes as WorkflowNode[]) ?? [];
+    const edges = (auto.edges as WorkflowEdge[]) ?? [];
+    const triggerNode = nodes.find((n) => n.type === 'trigger');
+    if (!triggerNode) continue;
 
-  return { triggered };
-}
+    let currentNodeId: string | undefined = edges.find((e) => e.source === triggerNode.id)?.target;
+    let steps = 0;
 
-async function walkWorkflowFromNode(params: {
-  admin: ReturnType<typeof createAdminClient>;
-  executionId: string;
-  nodes: WorkflowNode[];
-  edges: WorkflowEdge[];
-  currentNodeId: string;
-  contact: { id: string; phone_e164: string; display_name: string; first_name: string | null };
-  conversation: { id: string; last_customer_message_at: string | null };
-  evalCtx: EvaluationContext;
-  visited: Set<string>;
-}) {
-  const { admin, executionId, nodes, edges, currentNodeId, contact, conversation, evalCtx, visited } = params;
-  if (visited.has(currentNodeId)) return;
-  visited.add(currentNodeId);
+    while (currentNodeId && steps < 25) {
+      steps++;
+      const node = nodes.find((n) => n.id === currentNodeId);
+      if (!node) break;
 
-  const outgoing = edges.filter((e) => e.source === currentNodeId);
-  for (const edge of outgoing) {
-    const nextNode = nodes.find((n) => n.id === edge.target);
-    if (!nextNode) continue;
+      const d = (node.data ?? {}) as Record<string, unknown>;
 
-    const data = nextNode.data ?? {};
-
-    if (nextNode.type === 'condition') {
-      const passed = evaluateCondition(String(data.conditionType ?? ''), data, evalCtx);
-      await admin.from('automation_execution_steps').insert({
-        execution_id: executionId,
-        node_id: nextNode.id,
-        node_type: 'condition',
-        status: 'completed',
-        output_data: { passed },
-      });
-
-      const branchEdges = edges.filter((e) => e.source === nextNode.id);
-      const matching = branchEdges.filter(
-        (e) => !e.label || String(e.label).toLowerCase() === String(passed)
-      );
-      for (const bEdge of matching) {
-        await walkWorkflowFromNode({
-          ...params,
-          currentNodeId: bEdge.target,
+      if (node.type === 'condition') {
+        const passed = evaluateCondition(String(d.conditionType ?? ''), d, {
+          marketingConsent: params.marketingConsent,
+          optOut: params.optOut,
+          lastCustomerMessageAt: params.lastCustomerMessageAt,
+          messageText: params.messageText,
+          hasReplied: true,
         });
+        await admin.from('automation_execution_steps').insert({
+          execution_id: exec.id,
+          node_id: node.id,
+          node_type: node.type,
+          status: 'completed',
+          output_data: { passed },
+        });
+        const nextEdge = edges.find(
+          (e) => e.source === node.id && (!e.label || e.label === String(passed))
+        );
+        currentNodeId = nextEdge?.target;
+        continue;
       }
-      continue;
-    }
 
-    if (nextNode.type === 'flow_control') {
-      const flowType = String(data.flowType ?? 'end');
-      if (flowType === 'delay' || flowType === 'wait_for_response') {
-        const delaySeconds = Number(data.delayMinutes ?? data.timeoutMinutes ?? 60) * 60;
-        const nextAfterDelay = edges.find((e) => e.source === nextNode.id)?.target;
-        await admin
-          .from('automation_executions')
-          .update({ status: 'waiting', current_node_id: nextNode.id })
-          .eq('id', executionId);
+      if (node.type === 'flow_control') {
+        const flowType = String(d.flowType ?? 'delay');
+        if (flowType === 'end') break;
+        const delayMinutes = Number(d.delayMinutes ?? d.timeoutMinutes ?? 60);
+        const nextEdge = edges.find((e) => e.source === node.id);
 
-        if (nextAfterDelay && serverEnv.app.triggerSecretKey) {
-          await tasks.trigger('automation-delay-resume', {
-            executionId,
-            delaySeconds,
-            nextNodeId: nextAfterDelay,
-          });
+        if (nextEdge?.target && serverEnv.app.triggerSecretKey) {
+          try {
+            await tasks.trigger('automation-delay-resume', {
+              executionId: exec.id,
+              delaySeconds: Math.max(10, delayMinutes * 60),
+              nextNodeId: nextEdge.target,
+            });
+            await admin
+              .from('automation_executions')
+              .update({ status: 'waiting', current_node_id: nextEdge.target })
+              .eq('id', exec.id);
+          } catch {
+            // Non-blocking
+          }
         }
         return;
       }
-      await admin
-        .from('automation_executions')
-        .update({ status: 'completed', completed_at: new Date().toISOString() })
-        .eq('id', executionId);
-      return;
-    }
 
-    if (nextNode.type === 'action') {
-      const actionType = String(data.actionType ?? 'send_text');
-      const winOpen = getServiceWindowStatus(conversation.last_customer_message_at).isOpen;
+      if (node.type === 'action') {
+        const actionType = String(d.actionType ?? '');
+        const win = getServiceWindowStatus(params.lastCustomerMessageAt);
+        let sendResult: { success: boolean; wamid?: string } | null = null;
+        let sentBody = '';
 
-      if (actionType === 'send_text' && winOpen && data.body) {
-        const res = await sendTextMessage({ to: contact.phone_e164, body: String(data.body) });
-        if (res.success) {
-          await recordOutboundAutomationMsg(admin, conversation.id, contact.id, res.wamid, String(data.body));
+        if (actionType === 'send_text' && win.isOpen && d.body) {
+          sentBody = String(d.body);
+          sendResult = await sendTextMessage({ to: params.phoneE164, body: sentBody });
+        } else if (actionType === 'send_interactive_buttons' && win.isOpen && Array.isArray(d.buttons)) {
+          sentBody = String(d.body ?? 'Please select an option:');
+          sendResult = await sendInteractiveButtons({
+            to: params.phoneE164,
+            body: sentBody,
+            buttons: (d.buttons as string[]).slice(0, 3).map((title, idx) => ({
+              id: `btn_${idx + 1}`,
+              title: String(title),
+            })),
+          });
+        } else if (actionType === 'send_cta_url' && win.isOpen && d.url && d.buttonText) {
+          sentBody = String(d.body ?? 'Visit our website:');
+          sendResult = await sendCtaUrlMessage({
+            to: params.phoneE164,
+            body: sentBody,
+            buttonText: String(d.buttonText),
+            url: String(d.url),
+          });
+        } else if (actionType === 'send_template' && d.templateName) {
+          sentBody = `Template: ${String(d.templateName)}`;
+          sendResult = await sendTemplateMessage({
+            to: params.phoneE164,
+            templateName: String(d.templateName),
+            languageCode: 'en',
+            components: [
+              { type: 'body', parameters: [{ type: 'text', text: params.displayName || 'Customer' }] },
+            ],
+          });
         }
-      } else if (actionType === 'send_interactive_buttons' && winOpen && data.body && Array.isArray(data.buttons)) {
-        const btns = (data.buttons as string[]).slice(0, 3).map((b, idx) => ({ id: `btn_${idx}`, title: String(b) }));
-        const res = await sendInteractiveButtons({ to: contact.phone_e164, body: String(data.body), buttons: btns });
-        if (res.success) {
-          await recordOutboundAutomationMsg(admin, conversation.id, contact.id, res.wamid, String(data.body));
+
+        if (sendResult?.success) {
+          await admin.from('messages').insert({
+            conversation_id: params.conversationId,
+            contact_id: params.contactId,
+            wamid: sendResult.wamid ?? null,
+            direction: 'outbound',
+            source: 'automation',
+            message_type: actionType === 'send_template' ? 'template' : 'text',
+            body: sentBody,
+            template_name: actionType === 'send_template' ? String(d.templateName) : null,
+            status: 'accepted',
+            automation_execution_id: exec.id,
+          });
         }
-      } else if (actionType === 'send_cta_url' && winOpen && data.body && data.url) {
-        const res = await sendCtaUrlMessage({
-          to: contact.phone_e164,
-          body: String(data.body),
-          buttonText: String(data.buttonText ?? 'Visit Website'),
-          url: String(data.url),
+
+        await admin.from('automation_execution_steps').insert({
+          execution_id: exec.id,
+          node_id: node.id,
+          node_type: node.type,
+          status: 'completed',
         });
-        if (res.success) {
-          await recordOutboundAutomationMsg(admin, conversation.id, contact.id, res.wamid, String(data.body));
-        }
-      } else if (actionType === 'send_template' && data.templateName) {
-        const res = await sendTemplateMessage({
-          to: contact.phone_e164,
-          templateName: String(data.templateName),
-          languageCode: 'en',
-          components: [{ type: 'body', parameters: [{ type: 'text', text: contact.first_name || contact.display_name || 'Customer' }] }],
-        });
-        if (res.success) {
-          await recordOutboundAutomationMsg(admin, conversation.id, contact.id, res.wamid, `Template: ${data.templateName}`);
-        }
       }
 
-      await admin.from('automation_execution_steps').insert({
-        execution_id: executionId,
-        node_id: nextNode.id,
-        node_type: 'action',
-        status: 'completed',
-      });
-
-      await walkWorkflowFromNode({ ...params, currentNodeId: nextNode.id });
+      currentNodeId = edges.find((e) => e.source === node.id)?.target;
     }
+
+    await admin
+      .from('automation_executions')
+      .update({ status: 'completed', completed_at: new Date().toISOString() })
+      .eq('id', exec.id);
   }
-
-  await admin
-    .from('automation_executions')
-    .update({ status: 'completed', completed_at: new Date().toISOString() })
-    .eq('id', executionId);
-}
-
-async function recordOutboundAutomationMsg(
-  admin: ReturnType<typeof createAdminClient>,
-  conversationId: string,
-  contactId: string,
-  wamid: string | undefined,
-  body: string
-) {
-  const now = new Date().toISOString();
-  await admin.from('messages').insert({
-    conversation_id: conversationId,
-    contact_id: contactId,
-    wamid: wamid ?? null,
-    direction: 'outbound',
-    source: 'automation',
-    message_type: 'text',
-    body,
-    status: 'accepted',
-    status_updated_at: now,
-  });
-  await admin
-    .from('conversations')
-    .update({ last_message_at: now, last_message_preview: body.slice(0, 140) })
-    .eq('id', conversationId);
 }

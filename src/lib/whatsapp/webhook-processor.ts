@@ -3,7 +3,7 @@ import { serverEnv } from '@/lib/env';
 import { normalizePhoneE164 } from '@/lib/phone';
 import { detectOptOutKeyword, shouldUpdateMessageStatus } from '@/lib/whatsapp/webhook';
 import { getMetaMediaMetadata } from '@/lib/whatsapp/client';
-import { triggerInboundAutomations } from '@/lib/automations/runner';
+import { runInboundAutomations } from '@/lib/automations/runner';
 
 interface MetaWebhookPayload {
   object?: string;
@@ -241,13 +241,32 @@ async function handleMessagesField(
         consent_at: new Date().toISOString(),
         metadata: { keyword: matchedKeyword, message_id: inserted?.id },
       });
-    } else if (inserted?.id) {
-      await triggerInboundAutomations({
-        triggerType: msgType === 'interactive' ? 'button_clicked' : 'new_incoming_message',
+    } else {
+      const { count: priorInbound } = await admin
+        .from('messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('contact_id', ctx.contactId)
+        .eq('direction', 'inbound');
+
+      const normalized = normalizePhoneE164(from);
+      const phoneE164 = normalized.e164 ?? `+${from}`;
+      const { data: contactRow } = await admin
+        .from('contacts')
+        .select('display_name, marketing_consent, opt_out')
+        .eq('id', ctx.contactId)
+        .single();
+
+      await runInboundAutomations({
         contactId: ctx.contactId,
         conversationId: ctx.conversationId,
-        triggerEventId: wamid,
+        phoneE164,
+        displayName: contactRow?.display_name ?? contactProfile ?? phoneE164,
+        marketingConsent: Boolean(contactRow?.marketing_consent),
+        optOut: Boolean(contactRow?.opt_out),
+        lastCustomerMessageAt: msgTs,
         messageText: bodyText,
+        isFirstMessage: (priorInbound ?? 0) <= 1,
+        wamid,
       });
     }
   }
