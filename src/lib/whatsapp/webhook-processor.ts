@@ -377,6 +377,7 @@ async function handleSmbMessageEchoes(
       .update({
         last_message_at: ts,
         last_message_preview: bodyText.slice(0, 140),
+        unread_count: 0,
       })
       .eq('id', ctx.conversationId);
   }
