@@ -100,10 +100,12 @@ async function upsertContactAndConversation(
     contactId = created?.id;
     assignedTo = created?.assigned_to ?? null;
   } else {
-    await admin
-      .from('contacts')
-      .update({ last_interaction_at: new Date().toISOString() })
-      .eq('id', contactId);
+    const updatePatch: Record<string, unknown> = { last_interaction_at: new Date().toISOString() };
+    if (profileName && existing?.display_name === phoneE164) {
+      updatePatch.display_name = profileName;
+      updatePatch.first_name = profileName;
+    }
+    await admin.from('contacts').update(updatePatch).eq('id', contactId);
   }
 
   if (!contactId) return null;
@@ -136,6 +138,10 @@ async function upsertContactAndConversation(
 function extractMessageText(msg: Record<string, unknown>): string {
   const type = String(msg.type ?? 'text');
   if (type === 'text') return String((msg.text as { body?: string })?.body ?? '');
+  if (type === 'reaction') {
+    const emoji = (msg.reaction as { emoji?: string } | undefined)?.emoji;
+    return emoji ? `Reacted ${emoji}` : '[Reaction removed]';
+  }
   if (type === 'interactive') {
     const inter = msg.interactive as { button_reply?: { title?: string }; list_reply?: { title?: string }; nfm_reply?: { response_json?: string } } | undefined;
     return inter?.button_reply?.title ?? inter?.list_reply?.title ?? (inter?.nfm_reply ? 'Flow response submitted' : '[Interactive]');

@@ -101,6 +101,7 @@ export default function TeamInboxPage() {
 
   const { data: conversations = [], isLoading: listLoading } = useQuery<ConversationItem[]>({
     queryKey: ['conversations', filter, search],
+    refetchInterval: 4000,
     queryFn: async () => {
       const res = await fetch(`/api/conversations?filter=${filter}&q=${encodeURIComponent(search)}`);
       const json = await res.json();
@@ -112,6 +113,7 @@ export default function TeamInboxPage() {
   const { data: activeThread } = useQuery({
     queryKey: ['conversation-thread', selectedId],
     enabled: Boolean(selectedId),
+    refetchInterval: 4000,
     queryFn: async () => {
       const res = await fetch(`/api/conversations?conversationId=${selectedId}`);
       const json = await res.json();
@@ -434,6 +436,11 @@ export default function TeamInboxPage() {
                       </Badge>
                     )}
                   </div>
+                  {conv.contacts?.display_name !== conv.contacts?.phone_e164 && (
+                    <div className="text-[11px] font-mono text-[var(--muted-foreground)]">
+                      {conv.contacts?.phone_e164}
+                    </div>
+                  )}
                   <div className="mt-0.5 truncate text-xs text-[var(--muted-foreground)]">
                     {conv.last_message_preview ?? 'No messages yet'}
                   </div>
