@@ -68,8 +68,13 @@ export async function POST(
       await dispatchCampaignBatch(id, campaign.batch_size ?? 50);
     }
   } else {
-    // Run first batch when Trigger.dev key is not configured in local dev
-    await dispatchCampaignBatch(id, campaign.batch_size ?? 50);
+    // Dispatch batches inline when Trigger.dev is not configured (covers up to TIER_250 cleanly)
+    let safetyLoops = 0;
+    while (safetyLoops < 10) {
+      safetyLoops++;
+      const res = await dispatchCampaignBatch(id, campaign.batch_size ?? 50);
+      if (res.completed || res.halted || res.processed === 0) break;
+    }
   }
 
   await recordAuditLog({
