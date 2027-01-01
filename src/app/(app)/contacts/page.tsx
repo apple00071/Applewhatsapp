@@ -345,6 +345,29 @@ export default function ContactsPage() {
             <Button size="sm" onClick={handleBulkAssignTag} disabled={!bulkTagId}>
               Assign Tag
             </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={async () => {
+                if (selectAllMatching) {
+                  toast.error('For safety, bulk delete applies to the currently selected page rows only.');
+                  return;
+                }
+                if (!confirm(`Delete ${selectedIds.length} selected contact(s) permanently?`)) return;
+                const res = await fetch('/api/contacts', {
+                  method: 'DELETE',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ ids: selectedIds }),
+                });
+                const json = await res.json();
+                if (!json.ok) return toast.error(json.error);
+                toast.success(`Deleted ${selectedIds.length} contacts`);
+                setSelectedIds([]);
+                queryClient.invalidateQueries({ queryKey: ['contacts'] });
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete Selected
+            </Button>
           </div>
         </Card>
       )}

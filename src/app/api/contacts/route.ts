@@ -189,19 +189,35 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireApiAuth('contacts:delete');
   if (!auth.ok) return auth.response;
 
-  const id = request.nextUrl.searchParams.get('id');
-  if (!id) return apiError('Contact id is required', 400);
-
   const admin = createAdminClient();
-  const { error } = await admin.from('contacts').delete().eq('id', id);
+  const id = request.nextUrl.searchParams.get('id');
+
+  if (id) {
+    const { error } = await admin.from('contacts').delete().eq('id', id);
+    if (error) return apiError(error.message, 500);
+    await recordAuditLog({
+      actorId: auth.ctx.userId,
+      action: 'contact.delete',
+      resourceType: 'contact',
+      resourceId: id,
+    });
+    return apiOk({ deleted: true });
+  }
+
+  const body = (await request.json().catch(() => ({}))) as { ids?: string[] };
+  if (!Array.isArray(body.ids) || body.ids.length === 0) {
+    return apiError('Contact id or ids[] is required', 400);
+  }
+
+  const { error } = await admin.from('contacts').delete().in('id', body.ids);
   if (error) return apiError(error.message, 500);
 
   await recordAuditLog({
     actorId: auth.ctx.userId,
-    action: 'contact.delete',
+    action: 'contact.bulk_delete',
     resourceType: 'contact',
-    resourceId: id,
+    metadata: { count: body.ids.length },
   });
 
-  return apiOk({ deleted: true });
+  return apiOk({ deleted: body.ids.length });
 }
