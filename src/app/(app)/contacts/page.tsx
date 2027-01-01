@@ -336,6 +336,29 @@ export default function ContactsPage() {
             >
               Mark Selected Opted In
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const res = await fetch('/api/contacts', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(
+                    selectAllMatching
+                      ? { applyToAll: true, marketing_consent: false }
+                      : { ids: selectedIds, marketing_consent: false }
+                  ),
+                });
+                const json = await res.json();
+                if (!json.ok) return toast.error(json.error);
+                toast.success('Revoked marketing opt-in for selected contacts');
+                setSelectedIds([]);
+                setSelectAllMatching(false);
+                queryClient.invalidateQueries({ queryKey: ['contacts'] });
+              }}
+            >
+              Revoke Selected Opt-In
+            </Button>
             <Select value={bulkTagId} onChange={(e) => setBulkTagId(e.target.value)} className="w-40 h-8">
               <option value="">Select tag...</option>
               {tags.map((t) => (
