@@ -24,7 +24,7 @@ export default function NewCampaignPage() {
   }>({
     queryKey: ['contacts-campaign'],
     queryFn: async () => {
-      const res = await fetch('/api/contacts?pageSize=100');
+      const res = await fetch('/api/contacts?pageSize=500');
       const json = await res.json();
       return json.ok ? json.data : { items: [] };
     },

@@ -37,7 +37,10 @@ export default function ContactsPage() {
   const queryClient = useQueryClient();
   const [q, setQ] = useState('');
   const [optOutFilter, setOptOutFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
   const [bulkTagId, setBulkTagId] = useState('');
   const [showTagsModal, setShowTagsModal] = useState(false);
   const [newTagName, setNewTagName] = useState('');
@@ -63,11 +66,13 @@ export default function ContactsPage() {
   const [importResult, setImportResult] = useState<{ imported: number; duplicates: number; invalid: number } | null>(null);
 
   const { data, isLoading } = useQuery<{ items: ContactRow[]; total: number }>({
-    queryKey: ['contacts', q, optOutFilter],
+    queryKey: ['contacts', q, optOutFilter, page, pageSize],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
       if (optOutFilter) params.set('optOut', optOutFilter);
+      params.set('page', String(page));
+      params.set('pageSize', String(pageSize));
       const res = await fetch(`/api/contacts?${params.toString()}`);
       const json = await res.json();
       if (!json.ok) throw new Error(json.error);
@@ -283,10 +288,46 @@ export default function ContactsPage() {
 
       {selectedIds.length > 0 && (
         <Card className="p-3 flex flex-wrap items-center justify-between gap-2 bg-[#EAB308]/10 border-[#EAB308]/40 text-xs">
-          <span className="font-medium">{selectedIds.length} contacts selected</span>
           <div className="flex items-center gap-2">
-            <Select value={bulkTagId} onChange={(e) => setBulkTagId(e.target.value)} className="w-44 h-8">
-              <option value="">Select tag to assign...</option>
+            <span className="font-medium">
+              {selectAllMatching ? `All ${data?.total ?? 0} non-opted-out contacts selected` : `${selectedIds.length} contacts selected`}
+            </span>
+            {!selectAllMatching && (data?.total ?? 0) > selectedIds.length && (
+              <button
+                type="button"
+                onClick={() => setSelectAllMatching(true)}
+                className="font-semibold text-[#CA8A04] hover:underline"
+              >
+                Select all {data?.total} contacts
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="whatsapp"
+              onClick={async () => {
+                const res = await fetch('/api/contacts', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(
+                    selectAllMatching
+                      ? { applyToAll: true, marketing_consent: true }
+                      : { ids: selectedIds, marketing_consent: true }
+                  ),
+                });
+                const json = await res.json();
+                if (!json.ok) return toast.error(json.error);
+                toast.success('Marked selected contacts as Opted In');
+                setSelectedIds([]);
+                setSelectAllMatching(false);
+                queryClient.invalidateQueries({ queryKey: ['contacts'] });
+              }}
+            >
+              Mark Selected Opted In
+            </Button>
+            <Select value={bulkTagId} onChange={(e) => setBulkTagId(e.target.value)} className="w-40 h-8">
+              <option value="">Select tag...</option>
               {tags.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
@@ -296,6 +337,40 @@ export default function ContactsPage() {
             </Button>
           </div>
         </Card>
+      )}
+
+      {(data?.total ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+          <div>
+            Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, data?.total ?? 0)} of {data?.total ?? 0}
+          </div>
+          <div className="flex items-center gap-2">
+            <Select
+              value={String(pageSize)}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="w-28 h-8"
+            >
+              <option value="25">25 / page</option>
+              <option value="50">50 / page</option>
+              <option value="100">100 / page</option>
+              <option value="250">250 / page</option>
+            </Select>
+            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page * pageSize >= (data?.total ?? 0)}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
       )}
 
       {isLoading ? (
@@ -371,6 +446,40 @@ export default function ContactsPage() {
             </tbody>
           </table>
         </Card>
+      )}
+
+      {(data?.total ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+          <div>
+            Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, data?.total ?? 0)} of {data?.total ?? 0}
+          </div>
+          <div className="flex items-center gap-2">
+            <Select
+              value={String(pageSize)}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="w-28 h-8"
+            >
+              <option value="25">25 / page</option>
+              <option value="50">50 / page</option>
+              <option value="100">100 / page</option>
+              <option value="250">250 / page</option>
+            </Select>
+            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page * pageSize >= (data?.total ?? 0)}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
       )}
 
       {/* Create / Edit Modal */}

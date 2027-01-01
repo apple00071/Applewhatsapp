@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
   const q = searchParams.get('q')?.trim() ?? '';
   const optOut = searchParams.get('optOut');
   const page = Math.max(1, Number(searchParams.get('page') ?? '1'));
-  const pageSize = Math.min(100, Math.max(10, Number(searchParams.get('pageSize') ?? '25')));
+  const pageSize = Math.min(500, Math.max(10, Number(searchParams.get('pageSize') ?? '25')));
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
@@ -125,6 +125,26 @@ export async function PATCH(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const admin = createAdminClient();
+
+  // Bulk consent update for selected IDs or all non-opted-out contacts
+  if (Array.isArray(body.ids) || body.applyToAll === true) {
+    const consent = Boolean(body.marketing_consent);
+    const patch = {
+      marketing_consent: consent,
+      ...(consent ? { consent_date: new Date().toISOString(), consent_source: 'bulk_admin_action', opt_out: false } : {}),
+    };
+    let query = admin.from('contacts').update(patch);
+    if (Array.isArray(body.ids) && body.ids.length > 0) {
+      query = query.in('id', body.ids as string[]);
+    } else {
+      query = query.eq('opt_out', false);
+    }
+    const { error } = await query;
+    if (error) return apiError(error.message, 500);
+    return apiOk({ updated: true });
+  }
+
   const id = String(body.id ?? '');
   if (!id) return apiError('Contact id is required', 400);
 
@@ -146,7 +166,6 @@ export async function PATCH(request: NextRequest) {
     updates.marketing_consent = false;
   }
 
-  const admin = createAdminClient();
   const { data, error } = await admin.from('contacts').update(updates).eq('id', id).select('*').single();
   if (error) return apiError(error.message, 500);
   return apiOk(data);
