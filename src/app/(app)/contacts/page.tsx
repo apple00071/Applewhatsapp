@@ -37,8 +37,10 @@ export default function ContactsPage() {
   const queryClient = useQueryClient();
   const [q, setQ] = useState('');
   const [optOutFilter, setOptOutFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [importTagName, setImportTagName] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectAllMatching, setSelectAllMatching] = useState(false);
   const [bulkTagId, setBulkTagId] = useState('');
@@ -66,11 +68,12 @@ export default function ContactsPage() {
   const [importResult, setImportResult] = useState<{ imported: number; duplicates: number; invalid: number } | null>(null);
 
   const { data, isLoading } = useQuery<{ items: ContactRow[]; total: number }>({
-    queryKey: ['contacts', q, optOutFilter, page, pageSize],
+    queryKey: ['contacts', q, optOutFilter, tagFilter, page, pageSize],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
       if (optOutFilter) params.set('optOut', optOutFilter);
+      if (tagFilter) params.set('tagId', tagFilter);
       params.set('page', String(page));
       params.set('pageSize', String(pageSize));
       const res = await fetch(`/api/contacts?${params.toString()}`);
@@ -225,13 +228,14 @@ export default function ContactsPage() {
     const res = await fetch('/api/contacts/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rows: mapped }),
+      body: JSON.stringify({ rows: mapped, tagName: importTagName.trim() || undefined }),
     });
     const json = await res.json();
     if (!json.ok) return toast.error(json.error);
     setImportResult(json.data);
     toast.success(`Imported ${json.data.imported} contacts`);
     queryClient.invalidateQueries({ queryKey: ['contacts'] });
+    queryClient.invalidateQueries({ queryKey: ['tags'] });
   };
 
   const handleExportCsv = () => {
@@ -279,10 +283,16 @@ export default function ContactsPage() {
             className="pl-8"
           />
         </div>
-        <Select value={optOutFilter} onChange={(e) => setOptOutFilter(e.target.value)} className="w-44">
+        <Select value={optOutFilter} onChange={(e) => { setOptOutFilter(e.target.value); setPage(1); }} className="w-44">
           <option value="">All Statuses</option>
           <option value="false">Active (Not Opted Out)</option>
           <option value="true">Opted Out</option>
+        </Select>
+        <Select value={tagFilter} onChange={(e) => { setTagFilter(e.target.value); setPage(1); }} className="w-44">
+          <option value="">All Lists / Tags</option>
+          {tags.map((t) => (
+            <option key={t.id} value={t.id}>{t.name}</option>
+          ))}
         </Select>
       </Card>
 
@@ -596,6 +606,11 @@ export default function ContactsPage() {
               Imported contacts are never marked as opted-in automatically. Phone numbers are normalized to E.164 (+91 default for 10-digit Indian numbers).
             </p>
             <input type="file" accept=".csv,.xlsx,.xls" onChange={handleFileParse} className="text-xs" />
+            <Input
+              placeholder="Optional Marketing List / Tag name (e.g., New Year 2027)"
+              value={importTagName}
+              onChange={(e) => setImportTagName(e.target.value)}
+            />
 
             {importColumns.length > 0 && (
               <div className="space-y-2 text-xs">

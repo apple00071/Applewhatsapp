@@ -22,6 +22,7 @@ const ImportRowSchema = z.object({
 
 const ImportPayloadSchema = z.object({
   rows: z.array(ImportRowSchema).min(1).max(2000),
+  tagName: z.string().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -79,10 +80,38 @@ export async function POST(request: NextRequest) {
   });
 
   let insertedCount = 0;
+  let insertedIds: string[] = [];
   if (toInsert.length > 0) {
     const { data, error } = await admin.from('contacts').insert(toInsert).select('id');
     if (error) return apiError(error.message, 500);
     insertedCount = data?.length ?? 0;
+    insertedIds = (data ?? []).map((r) => r.id);
+  }
+
+  // If a list/tag name was provided, assign all imported (and matched) contacts to that tag
+  const cleanTag = parsed.data.tagName?.trim();
+  if (cleanTag && seenInBatch.size > 0) {
+    const { data: tagRow } = await admin
+      .from('tags')
+      .upsert({ name: cleanTag }, { onConflict: 'name' })
+      .select('id')
+      .single();
+
+    if (tagRow?.id) {
+      const phones = Array.from(seenInBatch);
+      const { data: matchedContacts } = await admin
+        .from('contacts')
+        .select('id')
+        .in('phone_e164', phones);
+      const targetIds = (matchedContacts ?? []).map((c) => c.id);
+      const tagLinks = Array.from(new Set([...insertedIds, ...targetIds])).map((contact_id) => ({
+        contact_id,
+        tag_id: tagRow.id,
+      }));
+      if (tagLinks.length > 0) {
+        await admin.from('contact_tags').upsert(tagLinks, { onConflict: 'contact_id,tag_id' });
+      }
+    }
   }
 
   await recordAuditLog({

@@ -14,17 +14,29 @@ export default function NewCampaignPage() {
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('festival');
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
+  const [tagFilter, setTagFilter] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [variableMapping, setVariableMapping] = useState<Record<string, string>>({ '1': 'first_name' });
   const [scheduledAt, setScheduledAt] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const { data: tags = [] } = useQuery<Array<{ id: string; name: string }>>({
+    queryKey: ['tags-campaign'],
+    queryFn: async () => {
+      const res = await fetch('/api/tags');
+      const json = await res.json();
+      return json.ok ? json.data : [];
+    },
+  });
+
   const { data: contactsData } = useQuery<{
     items: Array<{ id: string; display_name: string; phone_e164: string; marketing_consent: boolean; opt_out: boolean }>;
   }>({
-    queryKey: ['contacts-campaign'],
+    queryKey: ['contacts-campaign', tagFilter],
     queryFn: async () => {
-      const res = await fetch('/api/contacts?pageSize=500');
+      const params = new URLSearchParams({ pageSize: '500' });
+      if (tagFilter) params.set('tagId', tagFilter);
+      const res = await fetch(`/api/contacts?${params.toString()}`);
       const json = await res.json();
       return json.ok ? json.data : { items: [] };
     },
@@ -113,9 +125,17 @@ export default function NewCampaignPage() {
 
         {step === 2 && (
           <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Step 2 — Select Recipients ({selectedContactIds.length} selected)</h2>
-              <Button size="sm" variant="outline" onClick={selectAllOptedIn}>Select All Opted-In</Button>
+              <div className="flex items-center gap-2">
+                <Select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} className="w-44 h-8">
+                  <option value="">All Lists / Tags</option>
+                  {tags.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </Select>
+                <Button size="sm" variant="outline" onClick={selectAllOptedIn}>Select All Opted-In</Button>
+              </div>
             </div>
             <div className="max-h-64 overflow-y-auto divide-y divide-[var(--border)] border border-[var(--border)] rounded">
               {contacts.length === 0 ? (

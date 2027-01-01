@@ -31,17 +31,31 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const q = searchParams.get('q')?.trim() ?? '';
   const optOut = searchParams.get('optOut');
+  const tagId = searchParams.get('tagId');
   const page = Math.max(1, Number(searchParams.get('page') ?? '1'));
   const pageSize = Math.min(500, Math.max(10, Number(searchParams.get('pageSize') ?? '25')));
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
   const admin = createAdminClient();
+  let tagContactIds: string[] | null = null;
+  if (tagId) {
+    const { data: tagged } = await admin.from('contact_tags').select('contact_id').eq('tag_id', tagId);
+    tagContactIds = (tagged ?? []).map((t) => t.contact_id);
+    if (tagContactIds.length === 0) {
+      return apiOk({ items: [], total: 0, page, pageSize });
+    }
+  }
+
   let query = admin
     .from('contacts')
     .select('*, profiles:assigned_to(id, full_name)', { count: 'exact' })
     .order('updated_at', { ascending: false })
     .range(from, to);
+
+  if (tagContactIds) {
+    query = query.in('id', tagContactIds);
+  }
 
   if (auth.ctx.role === 'SALES_EXECUTIVE') {
     query = query.or(`assigned_to.eq.${auth.ctx.userId},assigned_to.is.null`);
