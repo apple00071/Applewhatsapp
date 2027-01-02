@@ -34,6 +34,9 @@ export async function GET(request: NextRequest) {
     ]);
 
     if (convErr || !conv) return apiError('Conversation not found', 404);
+    if (auth.ctx.role === 'SALES_EXECUTIVE' && conv.assigned_to !== auth.ctx.userId) {
+      return apiError('Forbidden: conversation is not assigned to you', 403);
+    }
 
     // Clear unread count when opened
     if (conv.unread_count > 0) {
@@ -70,7 +73,7 @@ export async function GET(request: NextRequest) {
     .limit(100);
 
   if (auth.ctx.role === 'SALES_EXECUTIVE') {
-    query = query.or(`assigned_to.eq.${auth.ctx.userId},assigned_to.is.null`);
+    query = query.eq('assigned_to', auth.ctx.userId);
   }
 
   if (filter === 'unread') query = query.gt('unread_count', 0);

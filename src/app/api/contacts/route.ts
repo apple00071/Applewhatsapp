@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (auth.ctx.role === 'SALES_EXECUTIVE') {
-    query = query.or(`assigned_to.eq.${auth.ctx.userId},assigned_to.is.null`);
+    query = query.eq('assigned_to', auth.ctx.userId);
   }
 
   if (q) {

@@ -55,22 +55,32 @@ async function saveCapturedField(
         ...(bhk ? { bhk_config: bhk } : {}),
       })
       .eq('id', contactId);
+  } else if (captureField === 'budget') {
+    await admin.from('contacts').update({ budget_range: trimmed }).eq('id', contactId);
+  } else if (captureField === 'timeline') {
+    await admin
+      .from('contacts')
+      .update({
+        interior_requirements: `Expected Start: ${trimmed}`,
+        lead_status: 'qualified',
+      })
+      .eq('id', contactId);
   } else if (captureField === 'budget_timeline') {
     await admin
       .from('contacts')
       .update({
         budget_range: trimmed,
-        interior_requirements: `Full Home Interiors | ${trimmed}`,
+        interior_requirements: trimmed,
         lead_status: 'qualified',
       })
       .eq('id', contactId);
   } else if (captureField === 'floor_plan') {
     if (trimmed.toLowerCase() !== 'skip') {
       const { data: existing } = await admin.from('contacts').select('interior_requirements').eq('id', contactId).single();
-      const prev = existing?.interior_requirements ?? 'Full Home Interiors';
+      const prev = existing?.interior_requirements ?? '';
       await admin
         .from('contacts')
-        .update({ interior_requirements: `${prev} | Floor Plan: ${trimmed}` })
+        .update({ interior_requirements: prev ? `${prev} | Floor Plan: ${trimmed}` : `Floor Plan: ${trimmed}` })
         .eq('id', contactId);
     }
   }
@@ -235,7 +245,7 @@ async function walkWorkflow(params: {
             phone: contact.phone_e164.replace(/^\+/, ''),
             site_project: [contact.location, contact.bhk_config, contact.property_type].filter(Boolean).join(', ') || undefined,
             assigned_by: 'WhatsApp Automation',
-            remarks: contact.interior_requirements || 'Full Home Interiors enquiry via WhatsApp',
+            remarks: contact.interior_requirements || 'Enquiry via WhatsApp',
             ...(attachments[0]
               ? {
                   floor_plan_url: attachments[0].url,
