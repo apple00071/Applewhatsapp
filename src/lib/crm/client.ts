@@ -20,7 +20,8 @@ export async function crmRequest(
   }
 
   const baseUrl = serverEnv.crm.baseUrl.replace(/\/$/, '');
-  const url = `${baseUrl}/api/integrations/crm${path.startsWith('/') ? path : `/${path}`}`;
+  const suffix = !path ? '' : path.startsWith('/') || path.startsWith('?') ? path : `/${path}`;
+  const url = `${baseUrl}/api/integrations/crm${suffix}`;
 
   try {
     const res = await fetch(url, {

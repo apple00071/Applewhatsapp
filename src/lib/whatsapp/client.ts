@@ -163,6 +163,35 @@ export function sendInteractiveButtons(params: {
   });
 }
 
+export function sendInteractiveList(params: {
+  to: string;
+  body: string;
+  buttonText: string;
+  rows: { id: string; title: string; description?: string }[];
+}) {
+  return sendMetaMessage({
+    to: params.to,
+    type: 'interactive',
+    interactive: {
+      type: 'list',
+      body: { text: params.body },
+      action: {
+        button: params.buttonText.slice(0, 20),
+        sections: [
+          {
+            title: 'Options',
+            rows: params.rows.slice(0, 10).map((r) => ({
+              id: r.id,
+              title: r.title.slice(0, 24),
+              ...(r.description ? { description: r.description.slice(0, 72) } : {}),
+            })),
+          },
+        ],
+      },
+    },
+  });
+}
+
 export function sendCtaUrlMessage(params: {
   to: string;
   body: string;

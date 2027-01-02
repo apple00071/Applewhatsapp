@@ -61,6 +61,7 @@ interface MessageAttachment {
   storage_path: string | null;
   mime_type: string | null;
   file_name: string | null;
+  signed_url?: string | null;
 }
 
 interface MessageItem {
@@ -533,13 +534,21 @@ export default function TeamInboxPage() {
                         )}
                         <div className="whitespace-pre-wrap break-words">{msg.body}</div>
                         {(msg.message_attachments ?? []).map((att) => {
-                          const url = att.storage_path ? signedUrls[att.storage_path] : undefined;
+                          const url = att.signed_url ?? (att.storage_path ? signedUrls[att.storage_path] : undefined);
                           const isImg = att.mime_type?.startsWith('image/');
+                          const isVideo = att.mime_type?.startsWith('video/');
+                          const isAudio = att.mime_type?.startsWith('audio/');
                           return (
                             <div key={att.id} className="mt-2">
                               {url && isImg ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={url} alt={att.file_name ?? 'attachment'} className="max-h-48 rounded border border-[var(--border)]" />
+                                <a href={url} target="_blank" rel="noreferrer">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={url} alt={att.file_name ?? 'attachment'} className="max-h-56 rounded border border-[var(--border)]" />
+                                </a>
+                              ) : url && isVideo ? (
+                                <video src={url} controls className="max-h-56 rounded border border-[var(--border)]" />
+                              ) : url && isAudio ? (
+                                <audio src={url} controls className="max-w-full" />
                               ) : url ? (
                                 <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 underline">
                                   <Download className="h-3.5 w-3.5" /> {att.file_name ?? 'Download attachment'}

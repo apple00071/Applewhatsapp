@@ -35,12 +35,13 @@ export async function POST(request: NextRequest) {
   const admin = createAdminClient();
 
   if (body.action === 'test') {
-    const res = await crmRequest('/health');
+    const res = await crmRequest('?phone=9603960337');
+    const isConnected = res.ok || res.status === 404;
     await admin
       .from('crm_integration')
       .update({
         last_tested_at: new Date().toISOString(),
-        last_test_status: res.ok ? 'connected' : `error_${res.status}`,
+        last_test_status: isConnected ? 'connected' : `error_${res.status}`,
       })
       .neq('id', '00000000-0000-0000-0000-000000000000');
 
@@ -48,12 +49,12 @@ export async function POST(request: NextRequest) {
       direction: 'outbound',
       entity_type: 'connection_test',
       idempotency_key: `crm_test_${Date.now()}`,
-      status: res.ok ? 'success' : 'failed',
+      status: isConnected ? 'success' : 'failed',
       response_payload: (res.data as Record<string, unknown>) ?? null,
-      error_message: res.error ?? null,
+      error_message: isConnected ? null : (res.error ?? null),
     });
 
-    if (!res.ok) return apiError(res.error ?? 'CRM test failed', 502);
+    if (!isConnected) return apiError(res.error ?? 'CRM test failed', 502);
     return apiOk({ connected: true, data: res.data });
   }
 

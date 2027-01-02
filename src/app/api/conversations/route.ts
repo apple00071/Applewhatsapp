@@ -40,7 +40,27 @@ export async function GET(request: NextRequest) {
       await admin.from('conversations').update({ unread_count: 0 }).eq('id', conversationId);
     }
 
-    return apiOk({ conversation: conv, messages: messages ?? [], notes: notes ?? [] });
+    // Batch-sign media attachment URLs so images render immediately in Team Inbox
+    const msgs = messages ?? [];
+    const paths: string[] = [];
+    for (const m of msgs) {
+      const atts = (m as { message_attachments?: Array<{ storage_path?: string | null }> }).message_attachments ?? [];
+      for (const a of atts) {
+        if (a.storage_path) paths.push(a.storage_path);
+      }
+    }
+    if (paths.length > 0) {
+      const { data: signedList } = await admin.storage.from('whatsapp-media').createSignedUrls(paths, 3600);
+      const urlMap = new Map((signedList ?? []).map((s) => [s.path, s.signedUrl]));
+      for (const m of msgs) {
+        const atts = (m as { message_attachments?: Array<{ storage_path?: string | null; signed_url?: string | null }> }).message_attachments ?? [];
+        for (const a of atts) {
+          if (a.storage_path) a.signed_url = urlMap.get(a.storage_path) ?? null;
+        }
+      }
+    }
+
+    return apiOk({ conversation: conv, messages: msgs, notes: notes ?? [] });
   }
 
   let query = admin
