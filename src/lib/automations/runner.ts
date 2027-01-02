@@ -201,18 +201,72 @@ async function walkWorkflow(params: {
       } else if (actionType === 'create_crm_lead') {
         const { data: contact } = await admin.from('contacts').select('*').eq('id', run.contactId).single();
         if (contact && serverEnv.crm.apiKey) {
-          await crmRequest('/leads', {
+          const { data: msgRows } = await admin
+            .from('messages')
+            .select('id')
+            .eq('contact_id', run.contactId);
+          const msgIds = (msgRows ?? []).map((m) => m.id);
+          const attachments: Array<{ name: string; url: string }> = [];
+
+          if (msgIds.length > 0) {
+            const { data: atts } = await admin
+              .from('message_attachments')
+              .select('storage_path, file_name')
+              .in('message_id', msgIds)
+              .order('created_at', { ascending: false })
+              .limit(10);
+
+            for (const att of atts ?? []) {
+              if (!att.storage_path) continue;
+              const { data: signed } = await admin.storage
+                .from('whatsapp-media')
+                .createSignedUrl(att.storage_path, 31536000);
+              if (signed?.signedUrl) {
+                attachments.push({
+                  name: att.file_name ?? 'attachment.jpg',
+                  url: signed.signedUrl,
+                });
+              }
+            }
+          }
+
+          const payload = {
+            client_name: contact.display_name,
+            phone: contact.phone_e164.replace(/^\+/, ''),
+            site_project: [contact.location, contact.bhk_config, contact.property_type].filter(Boolean).join(', ') || undefined,
+            assigned_by: 'WhatsApp Automation',
+            remarks: contact.interior_requirements || 'Full Home Interiors enquiry via WhatsApp',
+            ...(attachments[0]
+              ? {
+                  floor_plan_url: attachments[0].url,
+                  floor_plan_name: attachments[0].name,
+                  attachments,
+                }
+              : {}),
+          };
+
+          const crmRes = await crmRequest('', {
             method: 'POST',
-            body: JSON.stringify({
-              name: contact.display_name,
-              phone: contact.phone_e164,
-              propertyType: contact.property_type,
-              location: contact.location,
-              bhkConfig: contact.bhk_config,
-              budgetRange: contact.budget_range,
-              requirements: contact.interior_requirements,
-              source: 'whatsapp_automation',
-            }),
+            body: JSON.stringify(payload),
+          });
+
+          const leadId = (crmRes.data as { data?: { id?: string; ref_no?: string } } | undefined)?.data?.id;
+          if (crmRes.ok && leadId) {
+            await admin
+              .from('contacts')
+              .update({ crm_lead_id: String(leadId), crm_synced_at: new Date().toISOString() })
+              .eq('id', run.contactId);
+          }
+
+          await admin.from('integration_events').insert({
+            direction: 'outbound',
+            entity_type: 'lead_create',
+            entity_id: leadId ? String(leadId) : run.contactId,
+            idempotency_key: `crm_auto_${executionId}`,
+            status: crmRes.ok ? 'success' : 'failed',
+            request_payload: payload,
+            response_payload: (crmRes.data as Record<string, unknown>) ?? null,
+            error_message: crmRes.error ?? null,
           });
         }
       } else if (actionType === 'assign_conversation') {

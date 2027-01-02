@@ -28,8 +28,9 @@ export async function POST(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const body = (await request.json().catch(() => ({}))) as {
-    action?: 'test' | 'toggle';
+    action?: 'test' | 'toggle' | 'push_lead';
     is_enabled?: boolean;
+    contactId?: string;
   };
 
   const admin = createAdminClient();
@@ -64,6 +65,78 @@ export async function POST(request: NextRequest) {
       .update({ is_enabled: body.is_enabled, updated_by: auth.ctx.userId })
       .neq('id', '00000000-0000-0000-0000-000000000000');
     return apiOk({ is_enabled: body.is_enabled });
+  }
+
+  if (body.action === 'push_lead' && body.contactId) {
+    const { data: contact } = await admin.from('contacts').select('*').eq('id', body.contactId).single();
+    if (!contact) return apiError('Contact not found', 404);
+
+    const { data: msgRows } = await admin.from('messages').select('id').eq('contact_id', contact.id);
+    const msgIds = (msgRows ?? []).map((m) => m.id);
+    const attachments: Array<{ name: string; url: string }> = [];
+
+    if (msgIds.length > 0) {
+      const { data: atts } = await admin
+        .from('message_attachments')
+        .select('storage_path, file_name')
+        .in('message_id', msgIds)
+        .order('created_at', { ascending: false })
+        .limit(10);
+
+      for (const att of atts ?? []) {
+        if (!att.storage_path) continue;
+        const { data: signed } = await admin.storage
+          .from('whatsapp-media')
+          .createSignedUrl(att.storage_path, 31536000);
+        if (signed?.signedUrl) {
+          attachments.push({ name: att.file_name ?? 'attachment.jpg', url: signed.signedUrl });
+        }
+      }
+    }
+
+    const phoneClean = contact.phone_e164.replace(/^\+/, '');
+    const lookup = await crmRequest(`?phone=${encodeURIComponent(phoneClean)}`);
+    const existingList = (lookup.data as { data?: Array<{ id?: string }> } | undefined)?.data ?? [];
+    const method = existingList.length > 0 ? 'PATCH' : 'POST';
+
+    const payload = {
+      client_name: contact.display_name,
+      phone: phoneClean,
+      site_project: [contact.location, contact.bhk_config, contact.property_type].filter(Boolean).join(', ') || undefined,
+      assigned_by: auth.ctx.fullName,
+      remarks: contact.interior_requirements || 'Synced from Apple Interiors WhatsApp Manager',
+      ...(attachments[0]
+        ? {
+            floor_plan_url: attachments[0].url,
+            floor_plan_name: attachments[0].name,
+            attachments,
+          }
+        : {}),
+    };
+
+    const res = await crmRequest('', { method, body: JSON.stringify(payload) });
+    const leadId = (res.data as { data?: { id?: string } } | undefined)?.data?.id ?? existingList[0]?.id;
+
+    if (res.ok && leadId) {
+      await admin
+        .from('contacts')
+        .update({ crm_lead_id: String(leadId), crm_synced_at: new Date().toISOString() })
+        .eq('id', contact.id);
+    }
+
+    await admin.from('integration_events').insert({
+      direction: 'outbound',
+      entity_type: method === 'PATCH' ? 'lead_attachment_update' : 'lead_create',
+      entity_id: leadId ? String(leadId) : contact.id,
+      idempotency_key: `crm_push_${contact.id}_${Date.now()}`,
+      status: res.ok ? 'success' : 'failed',
+      request_payload: payload,
+      response_payload: (res.data as Record<string, unknown>) ?? null,
+      error_message: res.error ?? null,
+    });
+
+    if (!res.ok) return apiError(res.error ?? 'CRM sync failed', 502);
+    return apiOk({ synced: true, method, leadId, attachmentsCount: attachments.length });
   }
 
   return apiError('Unsupported CRM action', 400);

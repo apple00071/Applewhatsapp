@@ -828,8 +828,26 @@ export default function TeamInboxPage() {
                 </div>
               </div>
 
-              {activeConv.contacts?.crm_lead_id && (
-                <div className="border-t border-[var(--border)] pt-3">
+              <div className="border-t border-[var(--border)] pt-3 space-y-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  onClick={async () => {
+                    const res = await fetch('/api/crm/sync', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ action: 'push_lead', contactId: activeConv.contacts.id }),
+                    });
+                    const json = await res.json();
+                    if (!json.ok) return toast.error(json.error);
+                    toast.success(`Synced to CRM (${json.data.attachmentsCount} file(s) attached)`);
+                    queryClient.invalidateQueries({ queryKey: ['conversation-thread', selectedId] });
+                  }}
+                >
+                  Sync Lead & Media to CRM
+                </Button>
+                {activeConv.contacts?.crm_lead_id && (
                   <a
                     href={`https://app.appleinteriors.in/leads/${activeConv.contacts.crm_lead_id}`}
                     target="_blank"
@@ -838,8 +856,8 @@ export default function TeamInboxPage() {
                   >
                     <ExternalLink className="h-3.5 w-3.5" /> View in Apple Interiors CRM
                   </a>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
         </Card>
